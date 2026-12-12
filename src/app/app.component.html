@@ -1,4 +1,5 @@
-<ion-app>
+<!-- inert: nothing behind the lock screen can be focused, tapped or read by a screen reader. -->
+<ion-app [attr.inert]="lock.locked() ? '' : null">
   <ion-router-outlet id="main-content"></ion-router-outlet>
   @if (showBottomBar()) {
     <ion-tab-bar slot="bottom" [selectedTab]="selectedTab()">
@@ -16,3 +17,6 @@
     </ion-tab-bar>
   }
 </ion-app>
+@if (lock.locked()) {
+  <app-lock-screen></app-lock-screen>
+}

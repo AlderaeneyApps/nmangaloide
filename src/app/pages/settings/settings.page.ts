@@ -3,6 +3,7 @@ import {
   ActionSheetController,
   AlertController,
   IonButtons,
+  IonCheckbox,
   IonContent,
   IonHeader,
   IonIcon,
@@ -27,6 +28,7 @@ import { addIcons } from 'ionicons';
 import {
   cloudDownloadOutline,
   cloudUploadOutline,
+  fingerPrintOutline,
   folderOpenOutline,
   folderOutline,
   keyOutline,
@@ -36,6 +38,7 @@ import {
 import { BackButtonComponent } from '../../components/back-button/back-button.component';
 import { APP_THEMES, AppSettingsService, AppTheme, PAGE_DIRECTIONS, PageDirection, READER_MODES, ReaderMode } from '../../services/app-settings.service';
 import { isCancelled } from '../../native/file-saver';
+import { AppLockService } from '../../services/app-lock.service';
 import { BackupService, ExportDestination } from '../../services/backup.service';
 import { DownloadFolderService } from '../../services/download-folder.service';
 import { DownloadService } from '../../services/download.service';
@@ -60,6 +63,7 @@ import { MenuButtonComponent } from '../../components/menu-button/menu-button.co
     IonLabel,
     IonIcon,
     IonInput,
+    IonCheckbox,
     IonSpinner,
     IonSelect,
     IonSelectOption,
@@ -77,6 +81,7 @@ export class SettingsPage implements OnInit {
   protected readonly pageDirections = PAGE_DIRECTIONS;
   protected readonly themes = APP_THEMES;
   protected readonly folders = inject(DownloadFolderService);
+  protected readonly lock = inject(AppLockService);
   private readonly downloads = inject(DownloadService);
   private readonly backup = inject(BackupService);
   private readonly alerts = inject(AlertController);
@@ -101,8 +106,11 @@ export class SettingsPage implements OnInit {
   /** The backup action in progress, if any. */
   protected readonly busy = signal<'export' | 'import' | 'folder' | null>(null);
 
+  /** The biometric lock is being turned on (waiting for the prompt) or off. */
+  protected readonly changingLock = signal(false);
+
   constructor() {
-    addIcons({ cloudUploadOutline, cloudDownloadOutline, folderOpenOutline, folderOutline, keyOutline, shareOutline });
+    addIcons({ cloudUploadOutline, cloudDownloadOutline, fingerPrintOutline, folderOpenOutline, folderOutline, keyOutline, shareOutline });
   }
 
   ngOnInit(): void {
@@ -137,6 +145,34 @@ export class SettingsPage implements OnInit {
       await this.settings.setTheme(theme);
     } catch {
       await this.toast('SETTINGS.SETTINGS_SAVE_ERROR', 'danger');
+    }
+  }
+
+  /** Turning the lock on asks for the biometrics first, so it's only used if they work. */
+  protected async onBiometricLockChange(event: Event): Promise<void> {
+    const checkbox = event.target as HTMLIonCheckboxElement;
+    const enable = (event as CustomEvent<{ checked: boolean }>).detail.checked;
+    if (this.changingLock() || enable === this.lock.enabled()) {
+      return;
+    }
+    this.changingLock.set(true);
+    try {
+      if (!enable) {
+        await this.lock.disable();
+        return;
+      }
+      const result = await this.lock.enable();
+      if (result === 'unavailable') {
+        await this.toast('SETTINGS.BIOMETRIC_LOCK_UNAVAILABLE', 'danger');
+      } else if (result === 'failed' || result === 'lockout') {
+        await this.toast('SETTINGS.BIOMETRIC_LOCK_FAILED', 'danger');
+      }
+    } catch {
+      await this.toast('SETTINGS.SETTINGS_SAVE_ERROR', 'danger');
+    } finally {
+      // Ionic already toggled it; put it back if the setting didn't change.
+      checkbox.checked = this.lock.enabled();
+      this.changingLock.set(false);
     }
   }
 

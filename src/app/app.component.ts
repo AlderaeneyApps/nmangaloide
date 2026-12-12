@@ -15,7 +15,9 @@ import {
 } from 'ionicons/icons';
 
 import { BOTTOM_BAR_PAGES, injectCurrentUrl, injectOnTopLevelPage } from './app-pages';
+import { LockScreenComponent } from './components/lock-screen/lock-screen.component';
 import { pathOf, pathSegments } from './navigation';
+import { AppLockService } from './services/app-lock.service';
 import { DownloadNotificationService } from './services/download-notification.service';
 import { FavoritesSyncService } from './services/favorites-sync.service';
 import { DownloadService } from './services/download.service';
@@ -42,11 +44,13 @@ export function showsBottomBar(url: string): boolean {
     IonLabel,
     IonRouterLink,
     IonRouterOutlet,
+    LockScreenComponent,
     TranslocoPipe,
   ],
 })
 export class AppComponent {
   private readonly url = injectCurrentUrl();
+  protected readonly lock = inject(AppLockService);
 
   /**
    * Bottom bar pages open on top of the home page so iOS's swipe back has somewhere
@@ -76,7 +80,9 @@ export class AppComponent {
       downloadSharp,
     });
     // Neither rejects: a setting that can't be read falls back to the default.
-    void inject(LanguageService).init();
+    void inject(LanguageService)
+      .init()
+      .then(() => this.lock.start());
     void inject(ThemeService).init();
     inject(HardwareBackService).init();
     // Resume unfinished downloads in the background.

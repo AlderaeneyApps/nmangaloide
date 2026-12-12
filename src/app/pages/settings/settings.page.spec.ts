@@ -6,6 +6,7 @@ import { TranslocoService } from '@jsverse/transloco';
 
 import { BackupService } from '../../services/backup.service';
 import { AppSettingsService } from '../../services/app-settings.service';
+import { AppLockService } from '../../services/app-lock.service';
 import { LanguageService } from '../../services/language.service';
 import { FavoritesSyncService, FavoritesSyncStatus } from '../../services/favorites-sync.service';
 import { signal } from '@angular/core';
@@ -107,6 +108,60 @@ describe('SettingsPage', () => {
     } finally {
       setItem.mockRestore();
     }
+  });
+
+  describe('biometric lock', () => {
+    async function toggle(checked: boolean, enabled: boolean, result = 'ok') {
+      const state = signal(enabled);
+      const lock = {
+        supported: true,
+        enabled: state,
+        enable: vi.fn(async () => (state.set(result === 'ok'), result)),
+        disable: vi.fn(async () => state.set(false)),
+      };
+      TestBed.overrideProvider(AppLockService, { useValue: lock });
+      const fixture = TestBed.createComponent(SettingsPage);
+      fixture.detectChanges();
+      const checkbox = fixture.nativeElement.querySelector('[data-setting="biometric-lock"] ion-checkbox') as HTMLIonCheckboxElement;
+      expect(checkbox.checked).toBe(enabled);
+      checkbox.checked = checked;
+      checkbox.dispatchEvent(new CustomEvent('ionChange', { detail: { checked } }));
+      await new Promise((resolve) => setTimeout(resolve));
+      return { lock, checkbox };
+    }
+
+    it('is not offered in the browser', () => {
+      const fixture = TestBed.createComponent(SettingsPage);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('[data-section="security"]')).toBeNull();
+    });
+
+    it('turns on', async () => {
+      const { lock, checkbox } = await toggle(true, false);
+      expect(lock.enable).toHaveBeenCalledOnce();
+      expect(checkbox.checked).toBe(true);
+      expect(toastCreate).not.toHaveBeenCalled();
+    });
+
+    it('turns off', async () => {
+      const { lock, checkbox } = await toggle(false, true);
+      expect(lock.disable).toHaveBeenCalledOnce();
+      expect(checkbox.checked).toBe(false);
+    });
+
+    it('unchecks the box again when the prompt is cancelled', async () => {
+      const { checkbox } = await toggle(true, false, 'cancelled');
+      expect(checkbox.checked).toBe(false);
+      expect(toastCreate).not.toHaveBeenCalled();
+    });
+
+    it('says so when there are no biometrics on the device', async () => {
+      const { checkbox } = await toggle(true, false, 'unavailable');
+      expect(checkbox.checked).toBe(false);
+      expect(toastCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("Biometrics aren't available"), color: 'danger' }),
+      );
+    });
   });
 
   describe('download folder', () => {

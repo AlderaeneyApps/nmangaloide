@@ -96,7 +96,12 @@
       "done": "Ulubione są zsynchronizowane z Twoim kontem.",
       "done_with_failures": "Ulubione zsynchronizowane; nie udało się zmienić {{failed}}, zostanie ponowiona próba następnym razem.",
       "error": "Nie udało się zsynchronizować ulubionych. Sprawdź klucz API i połączenie."
-    }
+    },
+    "SECURITY": "Bezpieczeństwo",
+    "BIOMETRIC_LOCK": "Blokada biometryczna",
+    "BIOMETRIC_LOCK_HINT": "Wymagaj twarzy lub odcisku palca przy każdym otwarciu aplikacji i powrocie do niej.",
+    "BIOMETRIC_LOCK_UNAVAILABLE": "Biometria jest niedostępna. Skonfiguruj rozpoznawanie twarzy lub odcisk palca w ustawieniach urządzenia i zezwól aplikacji na korzystanie z niego.",
+    "BIOMETRIC_LOCK_FAILED": "Nie udało się potwierdzić tożsamości."
   },
   "COMMON": {
     "BACK": "Wstecz"
@@ -233,5 +238,10 @@
       "chinese": "Chiński",
       "english": "Angielski"
     }
+  },
+  "LOCK": {
+    "TITLE": "Aplikacja nMangaloide jest zablokowana",
+    "REASON": "Potwierdź swoją tożsamość, aby korzystać z aplikacji.",
+    "UNLOCK": "Odblokuj"
   }
 }

@@ -96,7 +96,12 @@
       "done": "Els preferits estan sincronitzats amb el teu compte.",
       "done_with_failures": "Preferits sincronitzats; {{failed}} no s'han pogut canviar i es tornaran a provar la propera vegada.",
       "error": "No s'han pogut sincronitzar els preferits. Comprova la clau d'API i la connexió."
-    }
+    },
+    "SECURITY": "Seguretat",
+    "BIOMETRIC_LOCK": "Bloqueig biomètric",
+    "BIOMETRIC_LOCK_HINT": "Demana la teva cara o empremta cada vegada que obres l'app o hi tornes.",
+    "BIOMETRIC_LOCK_UNAVAILABLE": "La biometria no està disponible. Configura el reconeixement facial o l'empremta als ajustos del dispositiu i permet que l'app l'utilitzi.",
+    "BIOMETRIC_LOCK_FAILED": "No s'ha pogut verificar la teva identitat."
   },
   "COMMON": {
     "BACK": "Enrere"
@@ -233,5 +238,10 @@
       "chinese": "Xinès",
       "english": "Anglès"
     }
+  },
+  "LOCK": {
+    "TITLE": "nMangaloide està bloquejada",
+    "REASON": "Verifica la teva identitat per fer servir l'app.",
+    "UNLOCK": "Desbloqueja"
   }
 }

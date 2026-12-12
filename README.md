@@ -37,7 +37,7 @@
 ### App
 
 - **Backups**: export and import favorites, tags and settings as a JSON file, saved to the device or shared.
-- **Privacy**: an encrypted local database, and the app's content is hidden in the app switcher.
+- **Privacy**: an encrypted local database, and the app's content is hidden in the app switcher. Optionally, lock the app with Face ID, Touch ID or your fingerprint (Settings › Security): it's asked for every time you open the app or come back to it.
 - **Themes**: system, light, dark and OLED black.
 - **17 languages**: English, Spanish, Catalan, French, German, Portuguese, Russian, Ukrainian, Bulgarian, Finnish, Danish, Norwegian Bokmål, Swedish, Polish, Japanese, Simplified and Traditional Chinese. The app picks your device's language on first launch, and you can change it in Settings.
 

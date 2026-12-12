@@ -1,0 +1,3 @@
+<ion-icon name="lock-closed-outline" aria-hidden="true"></ion-icon>
+<h1>{{ 'LOCK.TITLE' | transloco }}</h1>
+<ion-button [disabled]="lock.prompting()" (click)="lock.unlock()">{{ 'LOCK.UNLOCK' | transloco }}</ion-button>

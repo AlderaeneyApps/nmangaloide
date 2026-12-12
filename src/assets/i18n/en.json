@@ -96,7 +96,12 @@
       "done": "Favorites are in sync with your account.",
       "done_with_failures": "Favorites synced; {{failed}} couldn't be changed and will be retried next time.",
       "error": "Favorites couldn't be synced. Check the API key and your connection."
-    }
+    },
+    "SECURITY": "Security",
+    "BIOMETRIC_LOCK": "Biometric lock",
+    "BIOMETRIC_LOCK_HINT": "Ask for your face or fingerprint every time you open the app or come back to it.",
+    "BIOMETRIC_LOCK_UNAVAILABLE": "Biometrics aren't available. Set up face or fingerprint recognition in your device's settings, and allow the app to use it.",
+    "BIOMETRIC_LOCK_FAILED": "Could not verify your identity."
   },
   "COMMON": {
     "BACK": "Back"
@@ -233,5 +238,10 @@
       "chinese": "Chinese",
       "english": "English"
     }
+  },
+  "LOCK": {
+    "TITLE": "nMangaloide is locked",
+    "REASON": "Verify your identity to use the app.",
+    "UNLOCK": "Unlock"
   }
 }

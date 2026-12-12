@@ -76,6 +76,29 @@
     }
   </ion-list>
 
+  @if (lock.supported) {
+    <ion-list [inset]="true" data-section="security">
+      <ion-list-header>
+        <ion-label>{{ 'SETTINGS.SECURITY' | transloco }}</ion-label>
+      </ion-list-header>
+      <ion-item data-setting="biometric-lock">
+        <ion-icon slot="start" name="finger-print-outline" aria-hidden="true"></ion-icon>
+        <ion-checkbox
+          justify="space-between"
+          [checked]="lock.enabled()"
+          [disabled]="changingLock()"
+          (ionChange)="onBiometricLockChange($event)"
+        >
+          <div class="ion-text-wrap">
+            {{ 'SETTINGS.BIOMETRIC_LOCK' | transloco }}
+            <br />
+            <ion-note>{{ 'SETTINGS.BIOMETRIC_LOCK_HINT' | transloco }}</ion-note>
+          </div>
+        </ion-checkbox>
+      </ion-item>
+    </ion-list>
+  }
+
   <ion-list [inset]="true" data-section="reader">
     <ion-list-header>
       <ion-label>{{ 'SETTINGS.READER' | transloco }}</ion-label>

@@ -96,7 +96,12 @@
       "done": "Les favoris sont synchronisés avec votre compte.",
       "done_with_failures": "Favoris synchronisés ; {{failed}} n'ont pas pu être modifiés et seront réessayés la prochaine fois.",
       "error": "Les favoris n'ont pas pu être synchronisés. Vérifiez la clé d'API et votre connexion."
-    }
+    },
+    "SECURITY": "Sécurité",
+    "BIOMETRIC_LOCK": "Verrouillage biométrique",
+    "BIOMETRIC_LOCK_HINT": "Demande votre visage ou votre empreinte à chaque ouverture de l’application ou retour dans celle-ci.",
+    "BIOMETRIC_LOCK_UNAVAILABLE": "La biométrie n’est pas disponible. Configurez la reconnaissance faciale ou l’empreinte dans les réglages de l’appareil et autorisez l’application à l’utiliser.",
+    "BIOMETRIC_LOCK_FAILED": "Impossible de vérifier votre identité."
   },
   "COMMON": {
     "BACK": "Retour"
@@ -233,5 +238,10 @@
       "chinese": "Chinois",
       "english": "Anglais"
     }
+  },
+  "LOCK": {
+    "TITLE": "nMangaloide est verrouillée",
+    "REASON": "Vérifiez votre identité pour utiliser l’application.",
+    "UNLOCK": "Déverrouiller"
   }
 }

@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router, RouterLink } from '@angular/router';
@@ -7,6 +8,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { describe, beforeEach, afterEach, it, expect, vi } from 'vitest';
 
 import { AppComponent } from './app.component';
+import { AppLockService } from './services/app-lock.service';
 import { provideFakeDatabase } from './testing/fake-database';
 import { getTranslocoTestingModule } from './testing/transloco-testing';
 
@@ -28,6 +30,23 @@ describe('AppComponent', () => {
     const fixture = TestBed.createComponent(AppComponent);
     const app = fixture.componentInstance;
     expect(app).toBeTruthy();
+  });
+
+  it('covers the app with the lock screen while it is locked', () => {
+    const locked = signal(true);
+    const lock = { locked, prompting: signal(false), start: vi.fn().mockResolvedValue(undefined), unlock: vi.fn() };
+    TestBed.overrideProvider(AppLockService, { useValue: lock });
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('ion-app')!.hasAttribute('inert')).toBe(true);
+    (el.querySelector('app-lock-screen ion-button') as HTMLElement).click();
+    expect(lock.unlock).toHaveBeenCalledOnce();
+
+    locked.set(false);
+    fixture.detectChanges();
+    expect(el.querySelector('app-lock-screen')).toBeNull();
+    expect(el.querySelector('ion-app')!.hasAttribute('inert')).toBe(false);
   });
 
   it('should have bottom bar labels', async () => {

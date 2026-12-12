@@ -96,7 +96,12 @@
       "done": "Suosikit ovat synkronissa tilisi kanssa.",
       "done_with_failures": "Suosikit synkronoitu; {{failed}} ei voitu muuttaa, ja niitä yritetään uudelleen ensi kerralla.",
       "error": "Suosikkeja ei voitu synkronoida. Tarkista API-avain ja yhteytesi."
-    }
+    },
+    "SECURITY": "Suojaus",
+    "BIOMETRIC_LOCK": "Biometrinen lukitus",
+    "BIOMETRIC_LOCK_HINT": "Pyydä kasvot tai sormenjälki aina, kun avaat sovelluksen tai palaat siihen.",
+    "BIOMETRIC_LOCK_UNAVAILABLE": "Biometriikka ei ole käytettävissä. Ota kasvojentunnistus tai sormenjälki käyttöön laitteen asetuksissa ja salli sovelluksen käyttää sitä.",
+    "BIOMETRIC_LOCK_FAILED": "Henkilöllisyyttäsi ei voitu vahvistaa."
   },
   "COMMON": {
     "BACK": "Takaisin"
@@ -233,5 +238,10 @@
       "chinese": "Kiina",
       "english": "Englanti"
     }
+  },
+  "LOCK": {
+    "TITLE": "nMangaloide on lukittu",
+    "REASON": "Vahvista henkilöllisyytesi käyttääksesi sovellusta.",
+    "UNLOCK": "Avaa lukitus"
   }
 }

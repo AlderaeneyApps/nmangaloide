@@ -96,7 +96,12 @@
       "done": "收藏已與你的帳戶同步。",
       "done_with_failures": "收藏已同步；有 {{failed}} 個無法變更，下次會重試。",
       "error": "無法同步收藏。請檢查 API 金鑰和網路連線。"
-    }
+    },
+    "SECURITY": "安全性",
+    "BIOMETRIC_LOCK": "生物辨識鎖定",
+    "BIOMETRIC_LOCK_HINT": "每次開啟或返回 App 時，都需要驗證臉部或指紋。",
+    "BIOMETRIC_LOCK_UNAVAILABLE": "無法使用生物辨識。請在裝置設定中設定臉部或指紋辨識，並允許本 App 使用。",
+    "BIOMETRIC_LOCK_FAILED": "無法驗證您的身分。"
   },
   "COMMON": {
     "BACK": "返回"
@@ -233,5 +238,10 @@
       "chinese": "中文",
       "english": "英語"
     }
+  },
+  "LOCK": {
+    "TITLE": "nMangaloide 已鎖定",
+    "REASON": "請驗證身分以使用本 App。",
+    "UNLOCK": "解鎖"
   }
 }

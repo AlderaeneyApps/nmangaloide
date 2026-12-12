@@ -96,7 +96,12 @@
       "done": "Favorittene er synkronisert med kontoen din.",
       "done_with_failures": "Favoritter synkronisert; {{failed}} kunne ikke endres og blir forsøkt igjen neste gang.",
       "error": "Favorittene kunne ikke synkroniseres. Sjekk API-nøkkelen og tilkoblingen din."
-    }
+    },
+    "SECURITY": "Sikkerhet",
+    "BIOMETRIC_LOCK": "Biometrisk lås",
+    "BIOMETRIC_LOCK_HINT": "Be om ansiktet eller fingeravtrykket ditt hver gang du åpner appen eller kommer tilbake til den.",
+    "BIOMETRIC_LOCK_UNAVAILABLE": "Biometri er ikke tilgjengelig. Konfigurer ansiktsgjenkjenning eller fingeravtrykk i enhetens innstillinger, og gi appen lov til å bruke det.",
+    "BIOMETRIC_LOCK_FAILED": "Kunne ikke bekrefte identiteten din."
   },
   "COMMON": {
     "BACK": "Tilbake"
@@ -233,5 +238,10 @@
       "chinese": "Kinesisk",
       "english": "Engelsk"
     }
+  },
+  "LOCK": {
+    "TITLE": "nMangaloide er låst",
+    "REASON": "Bekreft identiteten din for å bruke appen.",
+    "UNLOCK": "Lås opp"
   }
 }
