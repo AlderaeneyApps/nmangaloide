@@ -107,6 +107,8 @@
     "BACK": "Tilbage"
   },
   "TAGS": {
+    "FILTER": "Filtrér efter tags",
+    "RESET": "Nulstil",
     "TAB_SELECTED": "Valgte",
     "HINT": "Tryk på et tag for at slå det til, igen for at udelukke det og en gang til for at rydde det.",
     "STATE_ENABLED": "slået til",

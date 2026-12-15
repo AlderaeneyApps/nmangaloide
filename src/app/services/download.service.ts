@@ -167,7 +167,7 @@ export class DownloadService {
   /** Reads the finished downloads (once; later calls reuse the result). */
   loadDownloaded(): Promise<void> {
     this.loadingDownloaded ??= this.saved
-      .fillLanguages()
+      .fillSummaries()
       .catch(() => undefined)
       .then(() =>
         this.db.query<SavedGallery>(

@@ -29,6 +29,39 @@ describe('FavoritesPage', () => {
     db = new FakeDatabase();
   });
 
+  it('filters by local tags from this list only, including older galleries', async () => {
+    const a = { id: 1, type: 'artist', name: 'Alice' };
+    const b = { id: 2, type: 'tag', name: 'Travel' };
+    const other = { id: 3, type: 'tag', name: 'Other' };
+    db.seedSaved({ id: 1, language: 'english', details_json: JSON.stringify({ tags: [a, b] }) });
+    db.seedSaved({ id: 2, tags_json: JSON.stringify([b]) });
+    db.seedSaved({ id: 3, is_favorite: 0, is_downloaded: 1, tags_json: JSON.stringify([other]) });
+    const el = await render();
+    expect(db.saved.get(1)?.['tags_json']).toBe(JSON.stringify([a, b]));
+    el.querySelector<HTMLElement>('ion-header [data-action="filter-tags"]')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const panel = document.querySelector('.filter-panel')!;
+    try {
+      const groups = [...panel.querySelectorAll('section')];
+      expect(groups.map(group => group.querySelector('h2')?.textContent)).toEqual(['Tags', 'Artists']);
+      expect(groups.map(group => group.querySelector('.name')?.textContent)).toEqual(['Travel', 'Alice']);
+      expect(groups[0].querySelector('.count')?.textContent).toBe('2');
+      groups[0].querySelector('h2')!.click();
+      fixture.detectChanges();
+      expect(el.querySelectorAll('app-gallery-card')).toHaveLength(2);
+      groups[1].querySelector<HTMLButtonElement>('.tag-toggle')!.click();
+      fixture.detectChanges();
+      expect(el.querySelectorAll('app-gallery-card')).toHaveLength(1);
+      expect(el.querySelector('.title')?.textContent).toContain('Gallery 1');
+      panel.querySelector<HTMLElement>('.actions ion-button')!.click();
+      fixture.detectChanges();
+      expect(el.querySelectorAll('app-gallery-card')).toHaveLength(2);
+    } finally {
+      panel.closest('ion-popover')?.remove();
+    }
+  });
+
   it('should show the translated title', async () => {
     const el = await render();
     expect(el.querySelector('ion-title')?.textContent).toContain('Favorites');

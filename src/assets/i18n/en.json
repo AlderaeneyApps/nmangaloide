@@ -107,6 +107,8 @@
     "BACK": "Back"
   },
   "TAGS": {
+    "FILTER": "Filter by tags",
+    "RESET": "Clear filters",
     "TAB_SELECTED": "Selected",
     "HINT": "Tap a tag to enable it, again to disable it, and once more to clear it.",
     "STATE_ENABLED": "enabled",

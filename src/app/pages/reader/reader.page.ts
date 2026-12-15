@@ -33,6 +33,7 @@ import { BackButtonComponent } from '../../components/back-button/back-button.co
 import { AppSettingsService } from '../../services/app-settings.service';
 import { DownloadService } from '../../services/download.service';
 import { GalleryDetailsService } from '../../services/gallery-details.service';
+import { SavedGalleriesService } from '../../services/saved-galleries.service';
 
 export interface ReaderPageImage {
   number: number;
@@ -43,11 +44,7 @@ export interface ReaderPageImage {
 
 /** How many pages ahead to preload in one-page-at-a-time mode. */
 const PRELOAD_AHEAD = 2;
-/** Near the top the bar always shows (roughly the toolbar's height). */
-const SHOW_HEADER_NEAR_TOP = 56;
-/** Ignore scroll jitter smaller than this before hiding or showing the bar. */
-const SCROLL_THRESHOLD = 8;
-/** Two taps within this time (ms) are a double tap; a single tap in paged mode waits this long. */
+/** Two taps within this time (ms) are a double tap; a single tap waits this long. */
 const DOUBLE_TAP_MS = 300;
 /** ...and within this distance (px) of each other. */
 const DOUBLE_TAP_DISTANCE = 40;
@@ -82,6 +79,11 @@ export class ReaderPage implements OnDestroy {
   private readonly cdn = inject(CdnService);
   private readonly settings = inject(AppSettingsService);
   private readonly downloads = inject(DownloadService);
+  private readonly saved = inject(SavedGalleriesService);
+  private readonly strip = viewChild<ElementRef<HTMLElement>>('strip');
+  private savedId: number | null = null;
+  private pendingPosition: number | null = null;
+  private saveTimer?: ReturnType<typeof setTimeout>;
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   /** Pages saved on the device (downloads), by number; shown instead of the CDN images. */
@@ -110,11 +112,11 @@ export class ReaderPage implements OnDestroy {
       })),
   );
 
-  /** In infinite scroll mode the top bar hides while scrolling down and returns on scrolling up. */
-  protected readonly headerHidden = signal(false);
-  private lastScrollTop = 0;
+  protected readonly controlsVisible = signal(false);
+  protected readonly headerHidden = computed(() =>
+    this.mode() === 'scroll' && (this.loading() || this.pages().length > 0) && !this.controlsVisible(),
+  );
 
-  /** Index of the page shown in one-page-at-a-time mode. */
   protected readonly index = signal(0);
   protected readonly current = computed(() => this.pages()[this.index()] ?? null);
   protected readonly hasPrevious = computed(() => this.index() > 0);
@@ -156,15 +158,20 @@ export class ReaderPage implements OnDestroy {
   }
 
   async load(id: number = Number(this.id())): Promise<void> {
+    this.resetInteraction();
+    this.savedId = null;
+    this.controlsVisible.set(false);
     const load = ++this.loads;
+    let fraction = 0;
     this.loading.set(true);
     this.error.set(false);
     this.zoom.set(1);
     try {
-      const [gallery, offline] = await Promise.all([
+      const [gallery, offline, position] = await Promise.all([
         this.details.get(id),
         // A download's pages are unpacked from its CBZ to work offline; missing ones come from the CDN.
         this.holdPages(id),
+        this.saved.readingPosition(id).catch(() => null),
         this.cdn.load().catch(() => undefined),
         // Fall back to the default mode if the setting can't be read.
         this.settings.load().catch(() => undefined),
@@ -174,8 +181,16 @@ export class ReaderPage implements OnDestroy {
       }
       this.offlinePages.set(offline);
       this.gallery.set(gallery);
-      const start = Number(this.page()) - 1;
+      this.savedId = position === null ? null : id;
+      const resume = this.page() == null && position !== null && Number.isFinite(position) && position >= 1;
+      const start = (resume ? Math.floor(position) : Number(this.page())) - 1;
+      if (resume && start < gallery.pages.length) {
+        fraction = position % 1;
+      }
       this.index.set(Number.isInteger(start) ? Math.min(Math.max(start, 0), Math.max(gallery.pages.length - 1, 0)) : 0);
+      if (!resume && gallery.pages.length) {
+        this.remember();
+      }
     } catch {
       if (load !== this.loads) {
         return;
@@ -187,8 +202,17 @@ export class ReaderPage implements OnDestroy {
         this.loading.set(false);
       }
     }
-    if (load === this.loads && this.mode() === 'scroll' && this.index() > 0) {
-      afterNextRender({ read: () => void this.scrollToPage(this.index()) }, { injector: this.injector });
+    if (load === this.loads && this.mode() === 'scroll' && (this.index() > 0 || fraction > 0)) {
+      afterNextRender(
+        {
+          read: () => {
+            if (load === this.loads) {
+              void this.scrollToPage(this.index(), fraction);
+            }
+          },
+        },
+        { injector: this.injector },
+      );
     }
   }
 
@@ -220,20 +244,32 @@ export class ReaderPage implements OnDestroy {
   }
 
   /** In infinite scroll mode, starts at the given page (its space is reserved before images load). */
-  private async scrollToPage(index: number): Promise<void> {
+  private async scrollToPage(index: number, fraction = 0): Promise<void> {
     const content = this.content();
     const page = this.host.nativeElement.querySelector<HTMLElement>(`.scroll .page[data-page="${this.pages()[index]?.number}"]`);
     if (!content || !page) {
       return;
     }
     const scroller = await content.getScrollElement();
-    const top = page.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    const rect = page.getBoundingClientRect();
+    const top = rect.top + (fraction ? fraction * rect.height : 0) - scroller.getBoundingClientRect().top + scroller.scrollTop;
     await content.scrollToPoint(0, Math.max(top, 0));
   }
 
   /** The pages unpacked from a downloaded gallery's CBZ are temporary: removed on leaving. */
-  ngOnDestroy(): void {
+  ionViewWillLeave(): void {
+    this.resetInteraction();
+  }
+
+  private resetInteraction(): void {
     clearTimeout(this.pendingTap);
+    this.lastTap = null;
+    this.flushPosition();
+  }
+
+  ngOnDestroy(): void {
+    ++this.loads;
+    this.resetInteraction();
     this.releaseHeldPages();
   }
 
@@ -246,19 +282,60 @@ export class ReaderPage implements OnDestroy {
     }
   }
 
-  protected onScroll(event: Event): void {
-    if (this.mode() !== 'scroll') {
+  private remember(fraction = 0): void {
+    if (this.savedId === null) {
       return;
     }
-    const top = Math.max((event as CustomEvent<{ scrollTop: number }>).detail.scrollTop, 0);
-    const delta = top - this.lastScrollTop;
-    if (top <= SHOW_HEADER_NEAR_TOP) {
-      this.headerHidden.set(false);
-      this.lastScrollTop = top;
-    } else if (Math.abs(delta) >= SCROLL_THRESHOLD) {
-      this.headerHidden.set(delta > 0);
-      this.lastScrollTop = top;
+    this.pendingPosition = this.index() + 1 + fraction;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => this.flushPosition(), 250);
+  }
+
+  @HostListener('document:visibilitychange')
+  protected flushPosition(): void {
+    clearTimeout(this.saveTimer);
+    if (this.savedId !== null && this.pendingPosition !== null) {
+      void this.saved.saveReadingPosition(this.savedId, this.pendingPosition).catch(() => undefined);
+      this.pendingPosition = null;
     }
+  }
+
+  protected onScroll(event: Event): void {
+    const pages = this.strip()?.nativeElement.children;
+    if (!pages?.length || this.loading()) {
+      return;
+    }
+    // Locate the page crossing the viewport's top, even with mixed sizes or zoom.
+    const viewport = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    let low = 0;
+    let high = pages.length - 1;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (pages[mid].getBoundingClientRect().bottom <= viewport.top + 0.5) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    const last = pages.length - 1;
+    // A short final page cannot reach the top of the viewport.
+    if (
+      pages[last].getBoundingClientRect().bottom <= viewport.bottom + 1 &&
+      pages[0].getBoundingClientRect().top < viewport.top - 1
+    ) {
+      low = last;
+    }
+    const rect = pages[low].getBoundingClientRect();
+    if (rect.height > 0) {
+      this.index.set(low);
+      this.remember(Math.max(0, Math.min(0.999999, (viewport.top - rect.top) / rect.height)));
+    }
+  }
+
+  protected seek(page: number): void {
+    this.index.set(page - 1);
+    this.remember();
+    void this.scrollToPage(this.index());
   }
 
   protected next(): void {
@@ -292,11 +369,13 @@ export class ReaderPage implements OnDestroy {
     this.pendingTap = setTimeout(() => (back ? this.previous() : this.next()), DOUBLE_TAP_MS);
   }
 
-  /** In infinite scroll mode a single tap does nothing, so only double taps (zoom) matter. */
   protected onScrollTap(event: MouseEvent): void {
+    clearTimeout(this.pendingTap);
     if (this.isDoubleTap(event)) {
       void this.toggleZoom(event);
+      return;
     }
+    this.pendingTap = setTimeout(() => this.controlsVisible.update((visible) => !visible), DOUBLE_TAP_MS);
   }
 
   private isDoubleTap(event: MouseEvent): boolean {
@@ -354,6 +433,7 @@ export class ReaderPage implements OnDestroy {
       return;
     }
     this.index.set(clamped);
+    this.remember();
     this.zoom.set(1);
     void this.content()?.scrollToTop();
   }

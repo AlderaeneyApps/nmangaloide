@@ -1,6 +1,11 @@
 .reader-header {
   transition: transform 200ms ease;
 
+  &.overlay {
+    position: absolute;
+    top: 0;
+  }
+
   // Slid out of view, including the safe area above it.
   &.hidden {
     transform: translateY(calc(-100% - var(--ion-safe-area-top, 0px)));
@@ -8,6 +13,27 @@
 
   @media (prefers-reduced-motion: reduce) {
     transition: none;
+  }
+}
+
+.scroll-controls {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px max(16px, var(--ion-safe-area-right, 0px)) calc(6px + var(--ion-safe-area-bottom, 0px))
+    max(16px, var(--ion-safe-area-left, 0px));
+  background: rgba(15, 15, 15, 0.88);
+  color: white;
+  font-variant-numeric: tabular-nums;
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    accent-color: var(--ion-color-primary);
   }
 }
 
@@ -27,6 +53,7 @@
   flex-direction: column;
   align-items: center;
   // Zoomed in, the whole strip grows and the content scrolls both ways.
+  min-height: 100%;
   width: calc(100% * var(--zoom));
 }
 

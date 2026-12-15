@@ -107,6 +107,8 @@
     "BACK": "Tillbaka"
   },
   "TAGS": {
+    "FILTER": "Filtrera efter taggar",
+    "RESET": "Återställ",
     "TAB_SELECTED": "Valda",
     "HINT": "Tryck på en tagg för att aktivera den, igen för att utesluta den och en gång till för att rensa den.",
     "STATE_ENABLED": "aktiverad",

@@ -107,6 +107,8 @@
     "BACK": "返回"
   },
   "TAGS": {
+    "FILTER": "依標籤篩選",
+    "RESET": "清除篩選",
     "TAB_SELECTED": "已選",
     "HINT": "點一下標籤啟用，再點一下停用，再點一下清除。",
     "STATE_ENABLED": "已啟用",

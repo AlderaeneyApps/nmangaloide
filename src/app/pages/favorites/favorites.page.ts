@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
   IonButton,
@@ -17,8 +17,9 @@ import { heartOutline } from 'ionicons/icons';
 
 import { BackButtonComponent } from '../../components/back-button/back-button.component';
 import { GalleryCardComponent } from '../../components/gallery-card/gallery-card.component';
+import { SavedTagFilterComponent } from '../../components/saved-tag-filter/saved-tag-filter.component';
 import { BACK_PARAM } from '../../navigation';
-import { SavedGalleriesService, toCardItem } from '../../services/saved-galleries.service';
+import { SavedGalleriesService } from '../../services/saved-galleries.service';
 import { MenuButtonComponent } from '../../components/menu-button/menu-button.component';
 
 /** The galleries saved as favorites, read from the device (no API calls). */
@@ -41,6 +42,7 @@ import { MenuButtonComponent } from '../../components/menu-button/menu-button.co
     TranslocoPipe,
     BackButtonComponent,
     GalleryCardComponent,
+    SavedTagFilterComponent,
   ],
 })
 export class FavoritesPage implements OnInit {
@@ -48,7 +50,7 @@ export class FavoritesPage implements OnInit {
 
   protected readonly loading = signal(true);
   protected readonly error = signal(false);
-  protected readonly items = computed(() => this.saved.favorites().map(toCardItem));
+  protected readonly galleries = this.saved.favorites;
   /** Gallery pages come back here. */
   protected readonly backParams = { [BACK_PARAM]: '/favorites' };
 

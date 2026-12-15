@@ -92,9 +92,18 @@ export const NMANGALOIDE_UPGRADES: capSQLiteVersionUpgrade[] = [
     toVersion: 6,
     statements: [
       // 'japanese', 'chinese' or 'english' (shown as a flag on the cards), '' for others.
-      // NULL until filled from details_json (SavedGalleriesService.fillLanguages).
+      // NULL until filled from details_json (SavedGalleriesService.fillSummaries).
       `ALTER TABLE saved_galleries ADD COLUMN language TEXT;`,
     ],
+  },
+  {
+    toVersion: 7,
+    statements: [`ALTER TABLE saved_galleries ADD COLUMN tags_json TEXT;`],
+  },
+  {
+    toVersion: 8,
+    // One-based page plus the fraction scrolled through it.
+    statements: [`ALTER TABLE saved_galleries ADD COLUMN reading_position REAL NOT NULL DEFAULT 1;`],
   },
 ];
 

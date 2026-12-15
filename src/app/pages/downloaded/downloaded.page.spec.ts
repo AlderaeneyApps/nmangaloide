@@ -44,6 +44,46 @@ describe('DownloadedPage', () => {
     storage = new FakeDownloadStorage();
   });
 
+  it('searches downloaded tags and requires every selected tag', async () => {
+    const a = { id: 1, type: 'artist', name: 'Alice' };
+    const b = { id: 2, type: 'tag', name: 'Travel' };
+    const other = { id: 3, type: 'tag', name: 'Other' };
+    db.seedSaved({ id: 1, is_downloaded: 1, details_json: JSON.stringify({ tags: [a] }) });
+    db.seedSaved({ id: 2, is_downloaded: 1, tags_json: JSON.stringify([b]) });
+    db.seedSaved({ id: 3, tags_json: JSON.stringify([other]) });
+    onDisk(1);
+    onDisk(2);
+    const el = await render();
+    el.querySelector<HTMLElement>('ion-header [data-action="filter-tags"]')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const panel = document.querySelector('.filter-panel')!;
+    try {
+      const search = (value: string) => {
+        panel.querySelector('ion-searchbar')!.dispatchEvent(new CustomEvent('ionInput', { detail: { value } }));
+        fixture.detectChanges();
+      };
+      expect(panel.querySelectorAll('.tag-toggle')).toHaveLength(2);
+      search('ALIC');
+      expect([...panel.querySelectorAll('h2')].map(title => title.textContent)).toEqual(['Artists']);
+      expect(panel.querySelectorAll('.tag-toggle')).toHaveLength(1);
+      panel.querySelector<HTMLButtonElement>('.tag-toggle')!.click();
+      fixture.detectChanges();
+      expect(el.querySelector('.title')?.textContent).toContain('Gallery 1');
+      search('travel');
+      expect([...panel.querySelectorAll('h2')].map(title => title.textContent)).toEqual(['Tags']);
+      panel.querySelector<HTMLButtonElement>('.tag-toggle')!.click();
+      fixture.detectChanges();
+      expect(el.querySelectorAll('app-gallery-card')).toHaveLength(0);
+      expect(el.querySelector('.state')?.textContent).toContain('No galleries found.');
+      el.querySelector<HTMLElement>('.state ion-button')!.click();
+      fixture.detectChanges();
+      expect(el.querySelectorAll('app-gallery-card')).toHaveLength(2);
+    } finally {
+      panel.closest('ion-popover')?.remove();
+    }
+  });
+
   it('should show the translated title and go back home', async () => {
     const el = await render();
     expect(el.querySelector('ion-title')?.textContent).toContain('Downloaded');

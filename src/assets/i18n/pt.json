@@ -107,6 +107,8 @@
     "BACK": "Voltar"
   },
   "TAGS": {
+    "FILTER": "Filtrar por etiquetas",
+    "RESET": "Limpar filtros",
     "TAB_SELECTED": "Selecionadas",
     "HINT": "Toque em uma tag para ativá-la, de novo para desativá-la e mais uma vez para limpá-la.",
     "STATE_ENABLED": "ativada",

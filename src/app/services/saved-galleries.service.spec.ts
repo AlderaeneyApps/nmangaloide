@@ -79,6 +79,7 @@ describe('SavedGalleriesService', () => {
     });
     expect(row['cover_base64']).toBe(`data:image/webp;base64,${btoa('img')}`);
     expect(JSON.parse(row['details_json'] as string)).toEqual(GALLERY);
+    expect(JSON.parse(row['tags_json'] as string)).toEqual([{ id: 1, type: 'tag', name: 'yuri' }]);
     expect(service.isFavorite(42)).toBe(true);
     expect(service.favorites()[0].cover_base64).toContain('data:image/webp;base64,');
   });
@@ -160,6 +161,7 @@ describe('SavedGalleriesService', () => {
         is_downloaded: 0,
         downloaded_at: null,
         language: 'english',
+        tags_json: '[]',
       }),
     ).toMatchObject({ id: 42, english_title: 'English', thumbnail: 'galleries/100/cover.webp', thumbnail_width: 350 });
   });

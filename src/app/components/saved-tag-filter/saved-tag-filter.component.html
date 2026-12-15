@@ -1,0 +1,45 @@
+<ion-button
+  data-action="filter-tags"
+  [disabled]="!options().length"
+  [attr.aria-label]="'TAGS.FILTER' | transloco"
+  [attr.aria-expanded]="!!anchor()"
+  (click)="anchor.set($event)"
+>
+  <ion-icon [slot]="selected().length ? 'start' : 'icon-only'" name="filter-outline" aria-hidden="true"></ion-icon>
+  @if (selected().length) {
+    {{ selected().length }}
+  }
+</ion-button>
+
+<ion-popover [isOpen]="!!anchor()" [event]="anchor()" (didDismiss)="anchor.set(null); query.set('')">
+  <ng-template>
+    <div class="filter-panel">
+      <ion-searchbar
+        [value]="query()"
+        [placeholder]="'TAGS.SEARCH_PLACEHOLDER' | transloco"
+        (ionInput)="query.set($event.detail.value ?? '')"
+      ></ion-searchbar>
+      <div class="options">
+        @for (group of groups(); track group.type) {
+          <section>
+            <h2>{{ 'TAGS.TYPES.' + group.type | transloco }}</h2>
+            @for (tag of group.tags; track tag.id) {
+              <app-tag-toggle
+                [name]="tag.name"
+                [count]="tag.count"
+                [state]="selected().includes(tag.id) ? 'enabled' : null"
+                (cycle)="toggle(tag.id)"
+              ></app-tag-toggle>
+            }
+          </section>
+        } @empty {
+          <p>{{ 'TAGS.NO_MATCHES' | transloco }}</p>
+        }
+      </div>
+      <div class="actions">
+        <ion-button fill="clear" [disabled]="!selected().length" (click)="clear()">{{ 'TAGS.RESET' | transloco }}</ion-button>
+        <ion-button (click)="anchor.set(null)">OK ({{ items().length }})</ion-button>
+      </div>
+    </div>
+  </ng-template>
+</ion-popover>

@@ -107,6 +107,8 @@
     "BACK": "Enrere"
   },
   "TAGS": {
+    "FILTER": "Filtra per etiquetes",
+    "RESET": "Neteja",
     "TAB_SELECTED": "Seleccionades",
     "HINT": "Toca una etiqueta per activar-la, un altre cop per desactivar-la i un cop més per treure-la.",
     "STATE_ENABLED": "activada",

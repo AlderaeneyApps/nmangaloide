@@ -82,6 +82,7 @@ export class FakeDatabase {
       downloaded_files: null,
       download_status: null,
       language: null,
+      tags_json: null,
       updated_at: 0,
       ...row,
     });
@@ -118,10 +119,14 @@ export class FakeDatabase {
         match[1],
       );
     }
-    if (sql1 === 'SELECT id, details_json FROM saved_galleries WHERE language IS NULL') {
+    if (sql1 === 'SELECT id, details_json FROM saved_galleries WHERE language IS NULL OR tags_json IS NULL') {
       return [...this.saved.values()]
-        .filter((row) => row['language'] === null || row['language'] === undefined)
+        .filter((row) => row['language'] == null || row['tags_json'] == null)
         .map((row) => ({ id: row['id'], details_json: row['details_json'] }));
+    }
+    if (sql === 'SELECT reading_position FROM saved_galleries WHERE id = ? AND (is_favorite = 1 OR is_downloaded = 1)') {
+      const row = this.saved.get(values[0] as number);
+      return row && (row['is_favorite'] || row['is_downloaded']) ? [{ reading_position: row['reading_position'] ?? 1 }] : [];
     }
     if (sql === 'SELECT cover_base64 FROM saved_galleries WHERE id = ?') {
       const row = this.saved.get(values[0] as number);
@@ -143,6 +148,13 @@ export class FakeDatabase {
       }
     };
     switch (sql) {
+      case 'UPDATE saved_galleries SET reading_position = ? WHERE id = ? AND (is_favorite = 1 OR is_downloaded = 1)': {
+        const row = this.saved.get(values[1] as number);
+        if (row && (row['is_favorite'] || row['is_downloaded'])) {
+          update(values[1], { reading_position: values[0] });
+        }
+        return true;
+      }
       case 'UPDATE saved_galleries SET is_favorite = 1, favorited_at = ?, updated_at = ? WHERE id = ?':
         update(values[2], { is_favorite: 1, favorited_at: values[0], updated_at: values[1] });
         return true;
@@ -170,9 +182,14 @@ export class FakeDatabase {
           this.saved.delete(values[0] as number);
         }
         return true;
-      case 'UPDATE saved_galleries SET language = ? WHERE id = ?':
-        update(values[1], { language: values[0] });
+      case 'UPDATE saved_galleries SET language = COALESCE(language, ?), tags_json = COALESCE(tags_json, ?) WHERE id = ?': {
+        const row = this.saved.get(values[2] as number);
+        if (row) {
+          row['language'] ??= values[0];
+          row['tags_json'] ??= values[1];
+        }
         return true;
+      }
       case 'UPDATE saved_galleries SET cover_base64 = ? WHERE id = ? AND cover_base64 IS NULL':
         if (this.saved.get(values[1] as number)?.['cover_base64'] == null) {
           update(values[1], { cover_base64: values[0] });

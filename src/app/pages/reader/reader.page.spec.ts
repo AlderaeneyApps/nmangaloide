@@ -333,6 +333,29 @@ describe('ReaderPage', () => {
     }
   });
 
+  it('restores a saved offset using the current page height', async () => {
+    const jump = vi.spyOn(IonContent.prototype, 'scrollToPoint').mockResolvedValue(undefined);
+    vi.spyOn(IonContent.prototype, 'getScrollElement').mockResolvedValue(document.createElement('div'));
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, this.dataset['page'] === '2' ? 600 : 0, 400, 800);
+    });
+    try {
+      await open('scroll', undefined, () => db.saved.set(42, { is_favorite: 1, reading_position: 2.25 }));
+      await vi.waitFor(() => expect(jump).toHaveBeenCalledWith(0, 800));
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('does not track a gallery that is only queued for download', async () => {
+    await open('paged', undefined, () => db.saved.set(42, { download_status: 'queued', reading_position: 3 }));
+    expect(counter()).toBe('1 / 3');
+    button('next').click();
+    fixture.destroy();
+    await Promise.resolve();
+    expect(db.runs.some(({ statement }) => statement.includes('reading_position'))).toBe(false);
+  });
+
   it('can start on a given page, clamped to the gallery', async () => {
     await open('paged', '3');
     expect(counter()).toBe('3 / 3');
@@ -343,7 +366,7 @@ describe('ReaderPage', () => {
     expect(counter()).toBe('3 / 3');
   });
 
-  describe('top bar in infinite scroll mode', () => {
+  describe('reader controls and progress', () => {
     const header = () => el().querySelector('ion-header') as HTMLElement;
     async function scrollTo(scrollTop: number) {
       el().querySelector('ion-content')!.dispatchEvent(new CustomEvent('ionScroll', { detail: { scrollTop } }));
@@ -355,34 +378,61 @@ describe('ReaderPage', () => {
       expect((el().querySelector('ion-content') as HTMLIonContentElement).scrollEvents).toBe(true);
     });
 
-    it('hides when scrolling down and comes back when scrolling up', async () => {
-      await open('scroll');
-      expect(header().classList.contains('hidden')).toBe(false);
-
-      await scrollTo(400);
-      expect(header().classList.contains('hidden')).toBe(true);
-      await scrollTo(900);
-      expect(header().classList.contains('hidden')).toBe(true);
-
-      await scrollTo(850);
-      expect(header().classList.contains('hidden')).toBe(false);
-
-      await scrollTo(1200);
-      expect(header().classList.contains('hidden')).toBe(true);
+    it('toggles both controls only on single taps and seeks with the slider', async () => {
+      const jump = vi.spyOn(IonContent.prototype, 'scrollToPoint').mockResolvedValue(undefined);
+      vi.spyOn(IonContent.prototype, 'getScrollElement').mockResolvedValue(document.createElement('div'));
+      try {
+        await open('scroll');
+        const strip = el().querySelector<HTMLElement>('.scroll')!;
+        const slider = () => el().querySelector<HTMLInputElement>('input[type=range]');
+        expect(header().classList.contains('hidden')).toBe(true);
+        expect(slider()).toBeNull();
+        strip.click();
+        await vi.waitFor(() => {
+          fixture.detectChanges();
+          expect(slider()).toBeTruthy();
+        });
+        expect(header().classList.contains('hidden')).toBe(false);
+        await scrollTo(400);
+        await scrollTo(30);
+        expect(counter()).toBe('1 / 3');
+        slider()!.value = '3';
+        slider()!.dispatchEvent(new Event('input'));
+        await settle();
+        expect(counter()).toBe('3 / 3');
+        expect(jump).toHaveBeenCalled();
+        strip.click();
+        await vi.waitFor(() => {
+          fixture.detectChanges();
+          expect(slider()).toBeNull();
+        });
+        expect(header().classList.contains('hidden')).toBe(true);
+      } finally {
+        vi.restoreAllMocks();
+      }
     });
 
-    it('ignores tiny scroll jitter', async () => {
-      await open('scroll');
-      await scrollTo(400);
-      await scrollTo(396);
+    it('tracks the visible page and saves the offset on leaving a download', async () => {
+      await open('scroll', undefined, () => db.saved.set(42, { is_downloaded: 1 }));
+      el().querySelectorAll<HTMLElement>('.page').forEach((page, index) => {
+        page.getBoundingClientRect = () => new DOMRect(0, index * 700 - 875, 400, 700);
+      });
+      await scrollTo(875);
       expect(header().classList.contains('hidden')).toBe(true);
+      fixture.destroy();
+      await vi.waitFor(() => expect(db.saved.get(42)?.['reading_position']).toBe(2.25));
     });
 
-    it('always shows near the top', async () => {
-      await open('scroll');
-      await scrollTo(400);
-      await scrollTo(30);
-      expect(header().classList.contains('hidden')).toBe(false);
+    it('resumes a favorite and remembers page turns', async () => {
+      await open('paged', undefined, () => db.saved.set(42, { is_favorite: 1, reading_position: 2.25 }));
+      expect(counter()).toBe('2 / 3');
+      button('next').click();
+      await vi.waitFor(() => expect(db.saved.get(42)?.['reading_position']).toBe(3));
+    });
+
+    it('gives thumbnail links priority over saved progress', async () => {
+      await open('paged', '1', () => db.saved.set(42, { is_downloaded: 1, reading_position: 3 }));
+      expect(counter()).toBe('1 / 3');
     });
 
     it('stays visible in one-page-at-a-time mode', async () => {

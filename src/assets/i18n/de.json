@@ -107,6 +107,8 @@
     "BACK": "Zurück"
   },
   "TAGS": {
+    "FILTER": "Nach Tags filtern",
+    "RESET": "Zurücksetzen",
     "TAB_SELECTED": "Ausgewählt",
     "HINT": "Tippe auf einen Tag, um ihn zu aktivieren, erneut, um ihn zu deaktivieren, und noch einmal, um ihn zu entfernen.",
     "STATE_ENABLED": "aktiviert",

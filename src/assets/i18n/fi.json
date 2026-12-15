@@ -107,6 +107,8 @@
     "BACK": "Takaisin"
   },
   "TAGS": {
+    "FILTER": "Suodata tunnisteilla",
+    "RESET": "Tyhjennä",
     "TAB_SELECTED": "Valitut",
     "HINT": "Napauta tagia ottaaksesi sen käyttöön, uudelleen sulkeaksesi sen pois ja vielä kerran tyhjentääksesi sen.",
     "STATE_ENABLED": "käytössä",

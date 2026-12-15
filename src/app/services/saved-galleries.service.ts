@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-import { CdnService, GalleryDetailResponse, GalleryListItem } from '../api';
+import { CdnService, GalleryDetailResponse, GalleryListItem, TagResponse } from '../api';
 import { blobToDataUrl } from '../native/encoding';
 import { DatabaseService } from '../sql-services/database.service';
 import { GalleryLanguage, isFlagLanguage, languageOfDetails } from './gallery-language.service';
@@ -31,6 +31,7 @@ export interface SavedGallery {
   downloaded_at: number | null;
   /** 'japanese', 'chinese' or 'english' (shown as a flag), '' for other languages. */
   language: string | null;
+  tags_json: string | null;
 }
 
 /** A saved gallery's language for the card's flag, or null. */
@@ -56,7 +57,14 @@ export const SUMMARY_COLUMNS = [
   'is_downloaded',
   'downloaded_at',
   'language',
+  'tags_json',
 ].join(', ');
+
+export type SavedTag = Pick<TagResponse, 'id' | 'type' | 'name'>;
+
+function tagsJson(gallery: GalleryDetailResponse): string {
+  return JSON.stringify((gallery.tags ?? []).map(({ id, type, name }) => ({ id, type, name })));
+}
 
 /** The summary columns of a gallery about to be saved (not a favorite or download yet). */
 export function summaryOf(gallery: GalleryDetailResponse, cover: string | null): SavedGallery {
@@ -78,6 +86,7 @@ export function summaryOf(gallery: GalleryDetailResponse, cover: string | null):
     is_downloaded: 0,
     downloaded_at: null,
     language: languageOfDetails(gallery) ?? '',
+    tags_json: tagsJson(gallery),
   };
 }
 
@@ -129,7 +138,7 @@ export class SavedGalleriesService {
 
   /** Reads the favorites from the database (once; later calls reuse the result). */
   load(): Promise<void> {
-    this.loading ??= this.fillLanguages()
+    this.loading ??= this.fillSummaries()
       .catch(() => undefined)
       .then(() =>
         this.db.query<SavedGallery>(
@@ -156,23 +165,43 @@ export class SavedGalleriesService {
     return this.favoriteIds().has(id);
   }
 
-  /**
-   * Fills the `language` column of galleries saved before it existed, from their saved
-   * details. Quick when there's nothing to fill.
-   */
-  async fillLanguages(): Promise<void> {
+  /** Backfill older rows once using the details already on the device. */
+  async fillSummaries(): Promise<void> {
     const rows = await this.db.query<{ id: number; details_json: string }>(
-      'SELECT id, details_json FROM saved_galleries WHERE language IS NULL',
+      'SELECT id, details_json FROM saved_galleries WHERE language IS NULL OR tags_json IS NULL',
     );
     for (const row of rows) {
       let language = '';
+      let tags = '[]';
       try {
-        language = languageOfDetails(JSON.parse(row.details_json) as GalleryDetailResponse) ?? '';
+        const gallery = JSON.parse(row.details_json) as GalleryDetailResponse;
+        language = languageOfDetails(gallery) ?? '';
+        tags = tagsJson(gallery);
       } catch {
-        // Unreadable details: no flag.
+        // Keep galleries with unreadable details visible without filters.
       }
-      await this.db.run('UPDATE saved_galleries SET language = ? WHERE id = ?', [language, row.id]);
+      await this.db.run(
+        'UPDATE saved_galleries SET language = COALESCE(language, ?), tags_json = COALESCE(tags_json, ?) WHERE id = ?',
+        [language, tags, row.id],
+      );
     }
+  }
+
+  /** Only favorites and completed downloads keep a position. Wait for any pending reader save. */
+  async readingPosition(id: number): Promise<number | null> {
+    await this.writes;
+    const [row] = await this.db.query<{ reading_position: number }>(
+      'SELECT reading_position FROM saved_galleries WHERE id = ? AND (is_favorite = 1 OR is_downloaded = 1)',
+      [id],
+    );
+    return row?.reading_position ?? null;
+  }
+
+  saveReadingPosition(id: number, position: number): Promise<void> {
+    return this.enqueue(() => this.db.run(
+      'UPDATE saved_galleries SET reading_position = ? WHERE id = ? AND (is_favorite = 1 OR is_downloaded = 1)',
+      [position, id],
+    ));
   }
 
   /** The full details saved with a gallery, or null when it isn't saved. */
@@ -223,8 +252,8 @@ export class SavedGalleriesService {
     await this.db.run(
       `INSERT INTO saved_galleries (
          id, media_id, title_english, title_japanese, title_pretty, num_pages, num_favorites, upload_date,
-         details_json, cover_path, cover_width, cover_height, cover_base64, language, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         details_json, cover_path, cover_width, cover_height, cover_base64, language, tags_json, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          media_id = excluded.media_id, title_english = excluded.title_english,
          title_japanese = excluded.title_japanese, title_pretty = excluded.title_pretty,
@@ -232,7 +261,7 @@ export class SavedGalleriesService {
          upload_date = excluded.upload_date, details_json = excluded.details_json,
          cover_path = excluded.cover_path, cover_width = excluded.cover_width, cover_height = excluded.cover_height,
          cover_base64 = COALESCE(excluded.cover_base64, saved_galleries.cover_base64),
-         language = excluded.language, updated_at = excluded.updated_at`,
+         language = excluded.language, tags_json = excluded.tags_json, updated_at = excluded.updated_at`,
       [
         gallery.id,
         gallery.media_id,
@@ -248,6 +277,7 @@ export class SavedGalleriesService {
         gallery.cover.height,
         cover,
         languageOfDetails(gallery) ?? '',
+        tagsJson(gallery),
         Date.now(),
       ],
     );

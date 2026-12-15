@@ -107,6 +107,8 @@
     "BACK": "Retour"
   },
   "TAGS": {
+    "FILTER": "Filtrer par étiquette",
+    "RESET": "Réinitialiser",
     "TAB_SELECTED": "Sélectionnés",
     "HINT": "Touchez un tag pour l’activer, encore pour le désactiver, et une dernière fois pour le retirer.",
     "STATE_ENABLED": "activé",

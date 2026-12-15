@@ -107,6 +107,8 @@
     "BACK": "Tilbake"
   },
   "TAGS": {
+    "FILTER": "Filtrer etter tagger",
+    "RESET": "Nullstill",
     "TAB_SELECTED": "Valgte",
     "HINT": "Trykk på en tagg for å slå den på, igjen for å utelukke den og én gang til for å fjerne den.",
     "STATE_ENABLED": "på",
