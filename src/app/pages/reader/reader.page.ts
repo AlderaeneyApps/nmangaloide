@@ -13,6 +13,8 @@ import {
   viewChild,
 } from '@angular/core';
 import {
+  ActionSheetController,
+  ToastController,
   IonButton,
   IonButtons,
   IonContent,
@@ -24,12 +26,14 @@ import {
   IonTitle,
   IonToolbar,
 } from '@ionic/angular';
-import { TranslocoPipe } from '@jsverse/transloco';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { addIcons } from 'ionicons';
-import { chevronBackOutline, chevronForwardOutline } from 'ionicons/icons';
+import { chevronBackOutline, chevronForwardOutline, shareOutline } from 'ionicons/icons';
 
 import { CdnService, GalleryDetailResponse } from '../../api';
 import { BackButtonComponent } from '../../components/back-button/back-button.component';
+import { isCancelled } from '../../native/file-saver';
+import { PageShareService } from '../../services/page-share.service';
 import { AppSettingsService } from '../../services/app-settings.service';
 import { DownloadService } from '../../services/download.service';
 import { GalleryDetailsService } from '../../services/gallery-details.service';
@@ -75,6 +79,14 @@ const ZOOM_SCALE = 2.5;
   ],
 })
 export class ReaderPage implements OnDestroy {
+  private readonly pageShare = inject(PageShareService);
+  private readonly sheets = inject(ActionSheetController);
+  private readonly toasts = inject(ToastController);
+  private readonly transloco = inject(TranslocoService);
+  protected readonly sharing = signal(false);
+  private press?: { x: number; y: number; timer: ReturnType<typeof setTimeout> };
+  private menuOpen = false;
+  private longPressed = false;
   private readonly details = inject(GalleryDetailsService);
   private readonly cdn = inject(CdnService);
   private readonly settings = inject(AppSettingsService);
@@ -138,7 +150,7 @@ export class ReaderPage implements OnDestroy {
   private loads = 0;
 
   constructor() {
-    addIcons({ chevronBackOutline, chevronForwardOutline });
+    addIcons({ chevronBackOutline, chevronForwardOutline, shareOutline });
     effect(() => {
       void this.load(Number(this.id()));
     });
@@ -262,6 +274,8 @@ export class ReaderPage implements OnDestroy {
   }
 
   private resetInteraction(): void {
+    this.cancelPress();
+    this.longPressed = false;
     clearTimeout(this.pendingTap);
     this.lastTap = null;
     this.flushPosition();
@@ -369,7 +383,88 @@ export class ReaderPage implements OnDestroy {
     this.pendingTap = setTimeout(() => (back ? this.previous() : this.next()), DOUBLE_TAP_MS);
   }
 
+  protected startPress(event: PointerEvent, page: ReaderPageImage): void {
+    this.cancelPress();
+    this.longPressed = false;
+    if (!event.isPrimary || event.button !== 0 || this.sharing()) {
+      return;
+    }
+    this.press = {
+      x: event.clientX,
+      y: event.clientY,
+      timer: setTimeout(() => void this.openPageMenu(page), 500),
+    };
+  }
+
+  protected movePress(event: PointerEvent): void {
+    if (this.press && Math.hypot(event.clientX - this.press.x, event.clientY - this.press.y) > 10) {
+      this.cancelPress();
+    }
+  }
+
+  protected cancelPress(): void {
+    clearTimeout(this.press?.timer);
+    this.press = undefined;
+  }
+
+  protected onContextMenu(event: MouseEvent, page: ReaderPageImage): void {
+    event.preventDefault();
+    if (!this.longPressed) {
+      void this.openPageMenu(page);
+    }
+  }
+
+  private async openPageMenu(page: ReaderPageImage): Promise<void> {
+    this.cancelPress();
+    if (this.menuOpen || this.sharing()) {
+      return;
+    }
+    this.longPressed = true;
+    clearTimeout(this.pendingTap);
+    this.lastTap = null;
+    this.menuOpen = true;
+    try {
+      const sheet = await this.sheets.create({
+        header: this.transloco.translate('READER.PAGE_ALT', { page: page.number }),
+        buttons: [
+          { text: this.transloco.translate('READER.SHARE'), icon: 'share-outline', data: 'share' },
+          { text: this.transloco.translate('SETTINGS.CANCEL'), role: 'cancel' },
+        ],
+      });
+      await sheet.present();
+      const { data } = await sheet.onDidDismiss();
+      if (data === 'share') {
+        await this.sharePage(page);
+      }
+    } finally {
+      this.menuOpen = false;
+    }
+  }
+
+  protected async sharePage(page: ReaderPageImage): Promise<void> {
+    if (!page.url || this.sharing()) {
+      return;
+    }
+    this.sharing.set(true);
+    try {
+      await this.pageShare.share(page.url, Number(this.id()), page.number);
+    } catch (error) {
+      if (!isCancelled(error)) {
+        const toast = await this.toasts.create({
+          message: this.transloco.translate('READER.SHARE_ERROR'), duration: 3000, color: 'danger',
+        });
+        await toast.present();
+      }
+    } finally {
+      this.sharing.set(false);
+    }
+  }
+
   protected onScrollTap(event: MouseEvent): void {
+    if (this.longPressed) {
+      this.longPressed = false;
+      return;
+    }
     clearTimeout(this.pendingTap);
     if (this.isDoubleTap(event)) {
       void this.toggleZoom(event);

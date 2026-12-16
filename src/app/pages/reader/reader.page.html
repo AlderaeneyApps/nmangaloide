@@ -4,6 +4,18 @@
       <app-back-button [fallback]="'/gallery/' + id()"></app-back-button>
     </ion-buttons>
     <ion-title>{{ gallery()?.title?.pretty || ('READER.TITLE' | transloco) }}</ion-title>
+    @if (mode() === 'paged' && !loading() && current(); as page) {
+      <ion-buttons slot="end">
+        <ion-button data-action="share" [disabled]="!page.url || sharing()" (click)="sharePage(page)"
+          [attr.aria-label]="'READER.SHARE' | transloco">
+          @if (sharing()) {
+            <ion-spinner></ion-spinner>
+          } @else {
+            <ion-icon slot="icon-only" name="share-outline" aria-hidden="true"></ion-icon>
+          }
+        </ion-button>
+      </ion-buttons>
+    }
   </ion-toolbar>
 </ion-header>
 
@@ -24,7 +36,10 @@
       @for (page of pages(); track page.number) {
         <div class="page" [attr.data-page]="page.number" [style.aspect-ratio]="page.ratio">
           @if (page.url) {
-            <img [src]="page.url" [alt]="'READER.PAGE_ALT' | transloco: { page: page.number }" loading="lazy" decoding="async" (error)="onImageError(page.number)" />
+            <img [src]="page.url" [alt]="'READER.PAGE_ALT' | transloco: { page: page.number }" loading="lazy" decoding="async"
+              draggable="false" (pointerdown)="startPress($event, page)" (pointermove)="movePress($event)"
+              (pointerup)="cancelPress()" (pointercancel)="cancelPress()" (pointerleave)="cancelPress()"
+              (contextmenu)="onContextMenu($event, page)" (error)="onImageError(page.number)" />
           }
         </div>
       }

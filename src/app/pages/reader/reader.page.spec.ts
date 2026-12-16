@@ -18,7 +18,8 @@ function cbz(pages: number[]): string {
 }
 import { BackButtonComponent } from '../../components/back-button/back-button.component';
 import { getTranslocoTestingModule } from '../../testing/transloco-testing';
-import { IonContent } from '@ionic/angular';
+import { PageShareService } from '../../services/page-share.service';
+import { ActionSheetController, IonContent } from '@ionic/angular';
 
 import { ReaderPage } from './reader.page';
 
@@ -120,6 +121,59 @@ describe('ReaderPage', () => {
   const images = () => [...el().querySelectorAll('img')].map((img) => img.getAttribute('src'));
   const counter = () => document.querySelector('ion-footer .counter')?.textContent?.trim() ?? el().querySelector('.counter')?.textContent?.trim();
   const button = (action: string) => el().querySelector(`[data-action="${action}"]`) as HTMLIonButtonElement;
+
+  it('shares the current image from the paged header after navigation', async () => {
+    await open('paged');
+    const share = vi.spyOn(TestBed.inject(PageShareService), 'share').mockResolvedValue();
+    button('next').click();
+    await settle();
+    expect(button('share').closest('ion-header')).toBeTruthy();
+    button('share').click();
+    expect(share).toHaveBeenCalledWith(images()[0], 42, 2);
+  });
+
+  it('offers the long-pressed offline image and ignores the trailing tap', async () => {
+    await open('scroll', undefined, (fake) => fake.seed(TEST_FOLDER.uri, '42.cbz', cbz([1, 2])));
+    await settle();
+    expect(button('share')).toBeNull();
+    const share = vi.spyOn(TestBed.inject(PageShareService), 'share').mockResolvedValue();
+    const sheet = vi.spyOn(TestBed.inject(ActionSheetController), 'create').mockResolvedValue({
+      present: async () => undefined,
+      onDidDismiss: async () => ({ data: 'share' }),
+    } as HTMLIonActionSheetElement);
+    const img = el().querySelectorAll('img')[1];
+    vi.useFakeTimers();
+    try {
+      img.dispatchEvent(new PointerEvent('pointerdown', { isPrimary: true }));
+      await vi.advanceTimersByTimeAsync(510);
+      img.dispatchEvent(new MouseEvent('contextmenu'));
+      img.click();
+      await vi.advanceTimersByTimeAsync(310);
+      fixture.detectChanges();
+      expect(sheet).toHaveBeenCalledTimes(1);
+      expect(share).toHaveBeenCalledWith('app-src:reader/42/002.webp', 42, 2);
+      expect(el().querySelector('.scroll-controls')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels the press on movement, release or interruption', async () => {
+    await open('scroll');
+    const sheet = vi.spyOn(TestBed.inject(ActionSheetController), 'create');
+    const img = el().querySelector('img')!;
+    vi.useFakeTimers();
+    try {
+      for (const type of ['pointermove', 'pointerup', 'pointercancel']) {
+        img.dispatchEvent(new PointerEvent('pointerdown', { isPrimary: true }));
+        img.dispatchEvent(new PointerEvent(type, { clientY: 30 }));
+        vi.advanceTimersByTime(510);
+      }
+      expect(sheet).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('shows every page in order in infinite scroll mode', async () => {
     await open('scroll');

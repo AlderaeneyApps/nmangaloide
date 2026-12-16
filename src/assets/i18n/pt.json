@@ -174,6 +174,8 @@
     "TITLE": "Leitor",
     "ERROR": "Não foi possível carregar as páginas.",
     "NO_PAGES": "Esta galeria não tem páginas.",
+    "SHARE": "Compartilhar imagem",
+    "SHARE_ERROR": "Não foi possível compartilhar a imagem.",
     "PAGE_ALT": "Página {{page}}",
     "PAGE_OF": "{{page}} / {{total}}",
     "PREVIOUS": "Página anterior",

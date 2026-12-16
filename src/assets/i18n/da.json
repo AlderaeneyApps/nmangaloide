@@ -174,6 +174,8 @@
     "TITLE": "Læser",
     "ERROR": "Kunne ikke indlæse siderne.",
     "NO_PAGES": "Dette galleri har ingen sider.",
+    "SHARE": "Del billede",
+    "SHARE_ERROR": "Billedet kunne ikke deles.",
     "PAGE_ALT": "Side {{page}}",
     "PAGE_OF": "{{page}} / {{total}}",
     "PREVIOUS": "Forrige side",
