@@ -1,3 +1,13 @@
+// Let the toolbar reserve space for both button groups. Ionic's absolute
+// iOS title assumes a fixed inset, which is too small for three actions.
+ion-toolbar ion-title {
+  position: static;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  padding-inline: 8px;
+}
+
 .gallery {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
