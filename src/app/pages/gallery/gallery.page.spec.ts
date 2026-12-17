@@ -10,6 +10,8 @@ import { BackButtonComponent } from '../../components/back-button/back-button.co
 import { getTranslocoTestingModule } from '../../testing/transloco-testing';
 import { GalleryPage } from './gallery.page';
 import { FakeDatabase, provideFakeDatabase } from '../../testing/fake-database';
+import { ZipWriter, concat } from '../../native/cbz';
+import { bytesToBase64 } from '../../native/encoding';
 import { DOWNLOAD_SLEEP } from '../../services/download.service';
 import {
   FakeAppFiles,
@@ -179,6 +181,35 @@ describe('GalleryPage', () => {
     expect(TestBed.inject(Router).url).toBe('/gallery/42/read?from=%2Fgallery%2F42');
   });
 
+  it('opens a copied CBZ with its own metadata and never renders remote thumbnails', async () => {
+    flush();
+    await settle();
+    const zip = new ZipWriter();
+    const metadata = new TextEncoder().encode(JSON.stringify({ ...GALLERY, id: 7 }));
+    storage.seed(TEST_FOLDER.uri, '7.CBZ', bytesToBase64(concat([
+      zip.add('gallery.json', metadata),
+      ...[1, 2, 3].map((n) => zip.add(`00${n}.webp`, new Uint8Array([n]))),
+      zip.finish(),
+    ])));
+    const read = storage.readBytes.bind(storage);
+    let resume!: () => void;
+    const pending = new Promise<void>((resolve) => resume = resolve);
+    vi.spyOn(storage, 'readBytes').mockImplementation(async (...args) => {
+      await pending;
+      return read(...args);
+    });
+    fixture.componentRef.setInput('id', '7');
+    fixture.detectChanges();
+    await settle();
+    expect(el().querySelectorAll('.page-grid img')).toHaveLength(0);
+    resume();
+    await settle();
+    const images = [...el().querySelectorAll<HTMLImageElement>('.page-grid img, .cover img')];
+    expect(images).toHaveLength(4);
+    expect(images.every((img) => img.src.startsWith('blob:'))).toBe(true);
+    http.expectNone(() => true);
+  });
+
   it('shows every page as a CDN thumbnail after the details, opening the reader on that page', async () => {
     flush();
     await settle();
@@ -225,6 +256,7 @@ describe('GalleryPage', () => {
     await settle();
     const page = fixture.componentInstance;
     const late = page.load(7);
+    await settle();
     await page.load(42);
     http.expectOne(`${API}/galleries/7`).flush({ ...GALLERY, id: 7, title: { ...GALLERY.title, pretty: 'Other' } });
     await late;
@@ -400,9 +432,10 @@ describe('GalleryPage', () => {
       const thumbs = () => [...el().querySelectorAll('.page-grid img')].map((img) => img.getAttribute('src'));
       await vi.waitFor(async () => {
         await settle();
-        expect(thumbs()).toEqual(['app-src:reader/42/001.webp', 'app-src:reader/42/002.webp', 'app-src:reader/42/003.webp']);
+        expect(thumbs()).toEqual([expect.stringMatching(/^blob:/), expect.stringMatching(/^blob:/), expect.stringMatching(/^blob:/)]);
       });
-      expect(appFiles.keys('reader')).toEqual(['42/001.webp', '42/002.webp', '42/003.webp']);
+      expect(appFiles.keys('reader')).toEqual([]);
+      const revoke = vi.spyOn(URL, 'revokeObjectURL');
 
       // A page that fails to load from the device falls back to the CDN.
       el().querySelector('.page-grid img')!.dispatchEvent(new Event('error'));
@@ -410,7 +443,8 @@ describe('GalleryPage', () => {
       expect(thumbs()[0]).toBe('https://t.example/galleries/100/1t.webp');
 
       fixture.destroy();
-      await vi.waitFor(() => expect(appFiles.keys('reader')).toEqual([]));
+      await vi.waitFor(() => expect(revoke).toHaveBeenCalled());
+      revoke.mockRestore();
     });
 
     it('asks before deleting a download', async () => {

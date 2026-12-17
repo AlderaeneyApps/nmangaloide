@@ -29,9 +29,17 @@ export class SavedTagFilterComponent {
   protected readonly anchor = signal<Event | null>(null);
   protected readonly query = signal('');
 
+  // Sync adds favorites one at a time. Reuse unchanged rows without keeping
+  // removed galleries or their covers alive.
+  private readonly cache = new WeakMap<SavedGallery, { card: ReturnType<typeof toCardItem>; tags: Map<number, SavedTag> }>();
   private readonly rows = computed(() => this.galleries().map(gallery => {
-    const tags = readTags(gallery.tags_json);
-    return { card: toCardItem(gallery), tags: new Map(tags.map(tag => [tag.id, tag])) };
+    let row = this.cache.get(gallery);
+    if (!row) {
+      const tags = readTags(gallery.tags_json);
+      row = { card: toCardItem(gallery), tags: new Map(tags.map(tag => [tag.id, tag])) };
+      this.cache.set(gallery, row);
+    }
+    return row;
   }));
 
   readonly options = computed(() => {

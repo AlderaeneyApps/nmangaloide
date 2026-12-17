@@ -116,10 +116,10 @@ describe('LanguageService', () => {
 
   it('uses the device language without overwriting the setting when it cannot be read', async () => {
     // Capacitor Preferences keeps its values in localStorage on the web.
-    vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('storage unavailable');
     });
-    const set = vi.spyOn(localStorage, 'setItem');
+    const set = vi.spyOn(Storage.prototype, 'setItem');
     vi.spyOn(navigator, 'language', 'get').mockReturnValue('fr-FR');
     await expect(service.init()).resolves.toBeUndefined();
     expect(service.current()).toBe('fr');
@@ -127,7 +127,7 @@ describe('LanguageService', () => {
   });
 
   it('still applies the device language when it cannot be saved', async () => {
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('storage full');
     });
     vi.spyOn(navigator, 'language', 'get').mockReturnValue('es-ES');

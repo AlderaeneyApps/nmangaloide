@@ -78,8 +78,8 @@ export class AppLockService {
       result = 'failed';
     }
     this._prompting.set(false);
-    if (result === 'ok') {
-      this.promptDue = false;
+    // An app background event during biometrics invalidates the old prompt.
+    if (result === 'ok' && !this.promptDue) {
       this._locked.set(false);
     } else {
       // The prompt closes if the app is left meanwhile (Android calls that cancelled by the user):
@@ -105,6 +105,8 @@ export class AppLockService {
   async disable(): Promise<void> {
     await this.preferences.remove(APP_LOCK_KEY);
     this._enabled.set(false);
+    this.promptDue = false;
+    this._locked.set(false);
   }
 
   private onPresence(presence: AppPresence): void {
@@ -143,7 +145,7 @@ export class AppLockService {
     const { available, deviceIsSecure } = await this.biometrics.status();
     if (available) {
       const result = await this.prompt(false);
-      return result === 'lockout' ? this.prompt(true) : result;
+      return result === 'lockout' && !this.promptDue ? this.prompt(true) : result;
     }
     // Without a PIN or passcode there is nothing left to ask for (removing it required entering it).
     return deviceIsSecure ? this.prompt(true) : 'ok';

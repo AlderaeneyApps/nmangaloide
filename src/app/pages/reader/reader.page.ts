@@ -35,8 +35,8 @@ import { BackButtonComponent } from '../../components/back-button/back-button.co
 import { isCancelled } from '../../native/file-saver';
 import { PageShareService } from '../../services/page-share.service';
 import { AppSettingsService } from '../../services/app-settings.service';
-import { DownloadService } from '../../services/download.service';
-import { GalleryDetailsService } from '../../services/gallery-details.service';
+import { ComicViewService } from '../../services/comic-view.service';
+import { LocalPageDirective } from '../../services/local-comic';
 import { SavedGalleriesService } from '../../services/saved-galleries.service';
 
 export interface ReaderPageImage {
@@ -63,7 +63,9 @@ const ZOOM_SCALE = 2.5;
   selector: 'app-reader',
   templateUrl: './reader.page.html',
   styleUrls: ['./reader.page.scss'],
+  providers: [ComicViewService],
   imports: [
+    LocalPageDirective,
     IonHeader,
     IonToolbar,
     IonButtons,
@@ -87,10 +89,9 @@ export class ReaderPage implements OnDestroy {
   private press?: { x: number; y: number; timer: ReturnType<typeof setTimeout> };
   private menuOpen = false;
   private longPressed = false;
-  private readonly details = inject(GalleryDetailsService);
+  protected readonly comic = inject(ComicViewService);
   private readonly cdn = inject(CdnService);
   private readonly settings = inject(AppSettingsService);
-  private readonly downloads = inject(DownloadService);
   private readonly saved = inject(SavedGalleriesService);
   private readonly strip = viewChild<ElementRef<HTMLElement>>('strip');
   private savedId: number | null = null;
@@ -98,9 +99,6 @@ export class ReaderPage implements OnDestroy {
   private saveTimer?: ReturnType<typeof setTimeout>;
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  /** Pages saved on the device (downloads), by number; shown instead of the CDN images. */
-  private readonly offlinePages = signal<ReadonlyMap<number, string>>(new Map());
-
   /** The gallery id, from the `gallery/:id/read` route. */
   readonly id = input.required<string>();
   /** Optional 1-based page to start on (`?page=5`). */
@@ -114,14 +112,13 @@ export class ReaderPage implements OnDestroy {
   protected readonly mode = this.settings.readerMode;
   protected readonly direction = this.settings.pageDirection;
 
+  private readonly orderedPages = computed(() => [...(this.gallery()?.pages ?? [])].sort((a, b) => a.number - b.number));
   protected readonly pages = computed<ReaderPageImage[]>(() =>
-    [...(this.gallery()?.pages ?? [])]
-      .sort((a, b) => a.number - b.number)
-      .map((page) => ({
-        number: page.number,
-        url: this.offlinePages().get(page.number) ?? this.cdn.imageUrl(page.path),
-        ratio: page.width > 0 && page.height > 0 ? `${page.width} / ${page.height}` : '2 / 3',
-      })),
+    this.orderedPages().map((page) => ({
+      number: page.number,
+      url: this.pageUrl(page.number, page.path),
+      ratio: page.width > 0 && page.height > 0 ? `${page.width} / ${page.height}` : '2 / 3',
+    })),
   );
 
   protected readonly controlsVisible = signal(false);
@@ -140,12 +137,6 @@ export class ReaderPage implements OnDestroy {
   private lastTap: { time: number; x: number; y: number } | null = null;
   private pendingTap: ReturnType<typeof setTimeout> | undefined;
 
-  /**
-   * The downloaded gallery whose unpacked pages this page holds. DownloadService counts
-   * every getPages() call, so a gallery is asked for once (not on every Retry) and
-   * released when another one is opened or the page closes.
-   */
-  private held: { id: number; pages: Promise<ReadonlyMap<number, string>> } | null = null;
   /** Increases with every load, so a late answer for an earlier one is dropped. */
   private loads = 0;
 
@@ -156,11 +147,15 @@ export class ReaderPage implements OnDestroy {
     });
     // Preload the next pages so turning the page is instant.
     effect(() => {
+      if (this.loading()) return;
+      const current = this.current();
+      if (current) void this.comic.pages().get(current.number)?.load();
       if (this.mode() !== 'paged') {
         return;
       }
       const pages = this.pages();
       for (let i = this.index() + 1; i <= this.index() + PRELOAD_AHEAD && i < pages.length; i++) {
+        void this.comic.pages().get(pages[i].number)?.load();
         const url = pages[i].url;
         if (url) {
           new Image().src = url;
@@ -179,19 +174,15 @@ export class ReaderPage implements OnDestroy {
     this.error.set(false);
     this.zoom.set(1);
     try {
-      const [gallery, offline, position] = await Promise.all([
-        this.details.get(id),
-        // A download's pages are unpacked from its CBZ to work offline; missing ones come from the CDN.
-        this.holdPages(id),
+      const [gallery, position] = await Promise.all([
+        this.comic.load(id),
         this.saved.readingPosition(id).catch(() => null),
-        this.cdn.load().catch(() => undefined),
         // Fall back to the default mode if the setting can't be read.
         this.settings.load().catch(() => undefined),
       ]);
       if (load !== this.loads) {
         return;
       }
-      this.offlinePages.set(offline);
       this.gallery.set(gallery);
       this.savedId = position === null ? null : id;
       const resume = this.page() == null && position !== null && Number.isFinite(position) && position >= 1;
@@ -228,31 +219,9 @@ export class ReaderPage implements OnDestroy {
     }
   }
 
-  /** The unpacked pages of gallery `id` (empty if it isn't downloaded), releasing any other gallery's. */
-  private holdPages(id: number): Promise<ReadonlyMap<number, string>> {
-    if (this.held?.id === id) {
-      return this.held.pages;
-    }
-    this.releaseHeldPages();
-    const held = {
-      id,
-      pages: this.downloads.getPages(id).catch(() => {
-        // Nothing is held after a failure (DownloadService forgets it), so a retry asks again.
-        if (this.held === held) {
-          this.held = null;
-        }
-        return new Map<number, string>();
-      }),
-    };
-    this.held = held;
-    return held.pages;
-  }
-
-  private releaseHeldPages(): void {
-    if (this.held) {
-      void this.downloads.releasePages(this.held.id);
-      this.held = null;
-    }
+  private pageUrl(number: number, path: string): string | null {
+    const url = this.comic.pages().get(number)?.url();
+    return url === undefined ? this.cdn.imageUrl(path) : url;
   }
 
   /** In infinite scroll mode, starts at the given page (its space is reserved before images load). */
@@ -268,7 +237,6 @@ export class ReaderPage implements OnDestroy {
     await content.scrollToPoint(0, Math.max(top, 0));
   }
 
-  /** The pages unpacked from a downloaded gallery's CBZ are temporary: removed on leaving. */
   ionViewWillLeave(): void {
     this.resetInteraction();
   }
@@ -284,16 +252,12 @@ export class ReaderPage implements OnDestroy {
   ngOnDestroy(): void {
     ++this.loads;
     this.resetInteraction();
-    this.releaseHeldPages();
   }
 
   /** A downloaded page that can't be shown (e.g. its file was deleted) falls back to the CDN. */
   protected onImageError(number: number): void {
-    if (this.offlinePages().has(number)) {
-      const pages = new Map(this.offlinePages());
-      pages.delete(number);
-      this.offlinePages.set(pages);
-    }
+    const page = this.comic.pages().get(number);
+    if (page?.url()) page.fail();
   }
 
   private remember(fraction = 0): void {

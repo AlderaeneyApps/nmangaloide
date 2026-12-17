@@ -3,7 +3,6 @@ import { TestBed } from '@angular/core/testing';
 import { InitializeAppService } from './initialize.app.service';
 import { DatabaseService } from './database.service';
 import { SQLiteService } from './sqlite.service';
-import { DB_NMANGALOIDE } from '../constants';
 
 import { describe, beforeEach, it, expect, afterEach, vi } from 'vitest';
 
@@ -47,7 +46,7 @@ describe('InitializeAppService', () => {
     expect(sqliteServiceMock.initializePlugin).toHaveBeenCalled();
     expect(sqliteServiceMock.initWebStore).toHaveBeenCalled();
     expect(databaseServiceMock.open).toHaveBeenCalled();
-    expect(sqliteServiceMock.saveToStore).toHaveBeenCalledWith(DB_NMANGALOIDE);
+    expect(sqliteServiceMock.saveToStore).not.toHaveBeenCalled();
     expect(service.platform).toBe('web');
     expect(service.isAppInit).toBe(true);
   });

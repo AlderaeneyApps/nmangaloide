@@ -52,6 +52,12 @@ describe('TagPreferencesService', () => {
     expect(service.preferences()).toEqual([]);
   });
 
+  it('cycles the persisted state even before the first load', async () => {
+    db.seed({ id: TAG.id, name: TAG.name, state: 'enabled' });
+    expect(await service.cycle(TAG)).toBe('disabled');
+    expect(db.rows.get(TAG.id)?.['state']).toBe('disabled');
+  });
+
   it('applies rapid taps in order', async () => {
     await Promise.all([service.cycle(TAG), service.cycle(TAG)]);
     expect(service.stateOf(7)).toBe('disabled');

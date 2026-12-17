@@ -44,8 +44,12 @@
 ## Building
 
 ```bash
-npm install
+npm ci
 ```
+
+Keep optional npm packages enabled for the platform-specific build binaries. The project's `postinstall` script applies compatibility fixes to the pinned SQLite, Filesystem and Privacy Screen plugins. If you install with `--ignore-scripts`, run `npm run postinstall` before building. Review [the patches](scripts/patch-native.mjs) when upgrading those plugins.
+
+The native deployment targets are Android API 24 and iOS 15. Angular 22 targets Chromium 119+ and Safari 17+ in the web bundle. Older WebViews fall outside that coverage even when the OS can install the app.
 
 ```bash
 npm run ionic:android

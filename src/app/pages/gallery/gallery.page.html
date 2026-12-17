@@ -133,6 +133,7 @@
         @for (thumb of pageThumbnails(); track thumb.number) {
           <a
             class="page-thumb"
+            [appLocalPage]="comic.pages().get(thumb.number)"
             [routerLink]="['/gallery', g.id, 'read']"
             [queryParams]="thumb.params"
             [style.aspect-ratio]="thumb.ratio"

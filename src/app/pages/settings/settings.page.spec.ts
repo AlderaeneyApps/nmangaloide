@@ -92,7 +92,7 @@ describe('SettingsPage', () => {
 
   it('reports a language that cannot be remembered, keeping it applied', async () => {
     // Capacitor Preferences keeps the language in localStorage on the web.
-    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('storage full');
     });
     try {
@@ -507,6 +507,15 @@ describe('SettingsPage', () => {
       const options = actionSheetCreate.mock.calls[0][0];
       expect(options.header).toBe('Export database');
       expect(options.buttons.map((b: { text: string }) => b.text)).toEqual(['Save to device…', 'Share…', 'Cancel']);
+    });
+
+    it('opens only one destination picker for two quick taps', async () => {
+      const fixture = TestBed.createComponent(SettingsPage);
+      fixture.detectChanges();
+      const page = fixture.componentInstance as unknown as { exportDatabase(native: boolean): Promise<void> };
+      await Promise.all([page.exportDatabase(true), page.exportDatabase(true)]);
+      expect(actionSheetCreate).toHaveBeenCalledTimes(1);
+      expect(backup.exportToFile).toHaveBeenCalledTimes(1);
     });
 
     it('saves to the device', async () => {

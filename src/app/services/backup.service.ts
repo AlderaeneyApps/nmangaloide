@@ -7,6 +7,7 @@ import { DatabaseService } from '../sql-services/database.service';
 import { AppSettingsService } from './app-settings.service';
 import { DownloadService } from './download.service';
 import { FavoritesSyncService } from './favorites-sync.service';
+import { GalleryDetailsService } from './gallery-details.service';
 import { SavedGalleriesService } from './saved-galleries.service';
 import { TagPreferencesService } from './tag-preferences.service';
 
@@ -23,6 +24,8 @@ export class BackupService {
   private readonly tagPreferences = inject(TagPreferencesService);
   private readonly settings = inject(AppSettingsService);
   private readonly savedGalleries = inject(SavedGalleriesService);
+  private readonly details = inject(GalleryDetailsService);
+  private importing = false;
   private readonly downloads = inject(DownloadService);
   private readonly favoritesSync = inject(FavoritesSyncService);
   private readonly fileSaver = inject(FILE_SAVER);
@@ -63,14 +66,24 @@ export class BackupService {
    * over the imported one) and starts over afterwards with the imported favorites.
    */
   async importFromFile(file: Blob): Promise<void> {
-    this.favoritesSync.stop();
+    if (this.importing) throw new Error('An import is already in progress');
+    this.importing = true;
+    this.favoritesSync.pauseForImport();
+    let replaced = false;
+    let ready = false;
     try {
       await this.database.importJson(await file.text());
-      // Backups don't contain downloaded pages, so imported downloads are cleared.
+      replaced = true;
+      this.details.clear();
       await this.downloads.resetAfterImport();
-      await Promise.all([this.tagPreferences.reload(), this.settings.reload(), this.savedGalleries.reload()]);
+      // Loading settings can activate a different account. Its first sync must
+      // see the restored favorites, never the previous in-memory list.
+      await Promise.all([this.tagPreferences.reload(), this.savedGalleries.reload()]);
+      await this.settings.reload();
+      ready = true;
     } finally {
-      this.favoritesSync.resync();
+      this.importing = false;
+      if (!replaced || ready) this.favoritesSync.resync();
     }
   }
 }

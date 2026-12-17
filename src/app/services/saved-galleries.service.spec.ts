@@ -57,6 +57,23 @@ describe('SavedGalleriesService', () => {
     }
   }
 
+  it('migrates large libraries in bounded batches', async () => {
+    for (let id = 1; id <= 205; id++) db.seedSaved({ id, language: null, tags_json: null });
+    const batch = vi.spyOn(db, 'runBatch');
+    await service.fillSummaries();
+    expect(batch.mock.calls.map(([, rows]) => rows.length)).toEqual([100, 100, 5]);
+    expect(db.saved.get(205)?.['tags_json']).toBe('[]');
+  });
+
+  it('shares concurrent summary migrations without skipping future imports', async () => {
+    const first = service.fillSummaries();
+    expect(service.fillSummaries()).toBe(first);
+    await first;
+    const next = service.fillSummaries();
+    expect(next).not.toBe(first);
+    await next;
+  });
+
   it('saves the details and the cover as base64 in one row when favoriting', async () => {
     const adding = service.addFavorite(GALLERY);
     await answerCover();
@@ -91,11 +108,10 @@ describe('SavedGalleriesService', () => {
     expect(db.saved.get(42)).toMatchObject({ is_favorite: 1, cover_base64: null });
   });
 
-  it('keeps showing the cover saved before (e.g. with a download) when it cannot be fetched again', async () => {
+  it('reuses downloaded artwork when favoriting without network access', async () => {
     db.seedSaved({ id: 42, is_favorite: 0, is_downloaded: 1, cover_base64: 'data:image/webp;base64,OLD' });
-    const adding = service.addFavorite(GALLERY);
-    await answerCover('fail');
-    await adding;
+    await service.addFavorite(GALLERY);
+    http.expectNone(() => true);
     expect(db.saved.get(42)).toMatchObject({ is_favorite: 1, cover_base64: 'data:image/webp;base64,OLD' });
     expect(service.favorites()[0].cover_base64).toBe('data:image/webp;base64,OLD');
   });
@@ -173,13 +189,12 @@ describe('SavedGalleriesService', () => {
     });
 
     it('saves the flag language with the gallery', async () => {
-      let saving = service.saveGallery(withLanguage('japanese'));
+      const saving = service.saveGallery(withLanguage('japanese'));
       await answerCover();
       await saving;
       expect(db.saved.get(42)!['language']).toBe('japanese');
-      saving = service.saveGallery(withLanguage('korean'));
-      await answerCover();
-      await saving;
+      await service.saveGallery(withLanguage('korean'));
+      http.expectNone(COVER_URL);
       expect(db.saved.get(42)!['language']).toBe('');
     });
 

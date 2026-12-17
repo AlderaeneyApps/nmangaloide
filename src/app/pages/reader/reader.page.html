@@ -34,7 +34,7 @@
   } @else if (mode() === 'scroll') {
     <div #strip class="scroll" data-mode="scroll" [class.zoomed]="zoomed()" [style.--zoom]="zoom()" (click)="onScrollTap($event)">
       @for (page of pages(); track page.number) {
-        <div class="page" [attr.data-page]="page.number" [style.aspect-ratio]="page.ratio">
+        <div class="page" [appLocalPage]="comic.pages().get(page.number)" [attr.data-page]="page.number" [style.aspect-ratio]="page.ratio">
           @if (page.url) {
             <img [src]="page.url" [alt]="'READER.PAGE_ALT' | transloco: { page: page.number }" loading="lazy" decoding="async"
               draggable="false" (pointerdown)="startPress($event, page)" (pointermove)="movePress($event)"

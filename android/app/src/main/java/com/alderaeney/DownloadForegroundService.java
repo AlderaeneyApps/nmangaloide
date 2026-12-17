@@ -100,7 +100,8 @@ public class DownloadForegroundService extends Service {
         }
         WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wifi != null) {
-            // Keeps Wi-Fi from dropping into its power saving mode with the screen off.
+            // LOW_LATENCY is unavailable on API 24–28. Only those releases need HIGH_PERF.
+            @SuppressWarnings("deprecation")
             int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
                 : WifiManager.WIFI_MODE_FULL_HIGH_PERF;

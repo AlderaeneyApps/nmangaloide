@@ -213,7 +213,7 @@ describe('WelcomePage', () => {
   it('shows an error when the language cannot be remembered, keeping it applied', async () => {
     await render();
     // Capacitor Preferences keeps the language in localStorage on the web.
-    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('storage full');
     });
     try {

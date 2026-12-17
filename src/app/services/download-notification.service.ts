@@ -1,4 +1,5 @@
-import { Injectable, Injector, computed, effect, inject } from '@angular/core';
+import { DestroyRef, Injectable, Injector, computed, effect, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoService } from '@jsverse/transloco';
 
 import { NATIVE_DOWNLOADER, NativeDownloadLabels } from '../native/background-downloads';
@@ -88,7 +89,7 @@ export class DownloadNotificationService {
       { injector: this.injector },
     );
     // The language changed, or its translations finished loading.
-    this.transloco.events$.subscribe(() => this.refresh());
+    this.transloco.events$.pipe(takeUntilDestroyed(this.injector.get(DestroyRef))).subscribe(() => this.refresh());
   }
 
   /** Applies the latest progress; updates are applied one at a time, skipping stale ones. */
@@ -156,8 +157,8 @@ export class DownloadNotificationService {
       } else {
         const key = `${progress.comics}|${progress.title}`;
         if (key !== this.shownKey) {
-          this.shownKey = key;
           await this.notifications.show(DOWNLOAD_NOTIFICATION_ID, title, body);
+          this.shownKey = key;
         }
       }
     }
@@ -195,8 +196,8 @@ export class DownloadNotificationService {
 
   private async hideNotification(): Promise<void> {
     if (this.shownKey !== null) {
-      this.shownKey = null;
       await this.notifications.cancel(DOWNLOAD_NOTIFICATION_ID);
+      this.shownKey = null;
     }
   }
 }

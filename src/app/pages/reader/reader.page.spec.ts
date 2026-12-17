@@ -110,8 +110,9 @@ describe('ReaderPage', () => {
     }
     fixture.detectChanges();
     await settle();
-    http.expectOne(`${API}/galleries/42`).flush(GALLERY);
-    http.expectOne(`${API}/cdn`).flush({ thumb_servers: ['https://t.example'], image_servers: ['https://i.example'] });
+    if (!db.saved.get(42)?.['details_json']) http.expectOne(`${API}/galleries/42`).flush(GALLERY);
+    await settle();
+    if (!db.saved.get(42)?.['details_json']) http.expectOne(`${API}/cdn`).flush({ thumb_servers: ['https://t.example'], image_servers: ['https://i.example'] });
     await settle();
   }
 
@@ -151,7 +152,7 @@ describe('ReaderPage', () => {
       await vi.advanceTimersByTimeAsync(310);
       fixture.detectChanges();
       expect(sheet).toHaveBeenCalledTimes(1);
-      expect(share).toHaveBeenCalledWith('app-src:reader/42/002.webp', 42, 2);
+      expect(share).toHaveBeenCalledWith(expect.stringMatching(/^blob:/), 42, 2);
       expect(el().querySelector('.scroll-controls')).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -208,30 +209,47 @@ describe('ReaderPage', () => {
     expect(counter()).toBe('2 / 3');
   });
 
-  it('reads a downloaded gallery from its CBZ, unpacked to temporary files removed on leaving', async () => {
+  it('opens a complete download without any API or CDN requests', async () => {
+    await open('paged', '2', (fake) => {
+      db.seedSaved({ id: 42, is_downloaded: 1, details_json: JSON.stringify(GALLERY) });
+      fake.seed(TEST_FOLDER.uri, '42.cbz', cbz([1, 2, 3]));
+    });
+    expect(images()).toEqual([expect.stringMatching(/^blob:/)]);
+    http.expectNone(() => true);
+    el().querySelector('img')!.dispatchEvent(new Event('error'));
+    http.expectOne(`${API}/cdn`).flush({ image_servers: ['https://i.example'] });
+    await settle();
+    expect(images()).toEqual(['https://i.example/galleries/100/2.webp']);
+  });
+
+  it('reads a downloaded gallery from its CBZ, using object URLs revoked on leaving', async () => {
     await open('scroll', undefined, (fake) => fake.seed(TEST_FOLDER.uri, '42.cbz', cbz([1, 2])));
     await settle();
     expect(images()).toEqual([
-      'app-src:reader/42/001.webp',
-      'app-src:reader/42/002.webp',
+      expect.stringMatching(/^blob:/),
+      expect.stringMatching(/^blob:/),
       'https://i.example/galleries/100/3.webp',
     ]);
-    expect(appFiles.keys('reader')).toEqual(['42/001.webp', '42/002.webp']);
+    expect(appFiles.keys('reader')).toEqual([]);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
 
     fixture.destroy();
-    await vi.waitFor(() => expect(appFiles.keys('reader')).toEqual([]));
+    await vi.waitFor(() => expect(revoke).toHaveBeenCalled());
+    revoke.mockRestore();
   });
 
-  it('still removes the unpacked pages on leaving after loading again (Retry)', async () => {
+  it('still releases local URLs on leaving after loading again (Retry)', async () => {
     await open('scroll', undefined, (fake) => fake.seed(TEST_FOLDER.uri, '42.cbz', cbz([1, 2])));
     await settle();
     await fixture.componentInstance.load();
     await fixture.componentInstance.load();
     await settle();
-    expect(appFiles.keys('reader')).toEqual(['42/001.webp', '42/002.webp']);
+    expect(appFiles.keys('reader')).toEqual([]);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
 
     fixture.destroy();
-    await vi.waitFor(() => expect(appFiles.keys('reader')).toEqual([]));
+    await vi.waitFor(() => expect(revoke).toHaveBeenCalled());
+    revoke.mockRestore();
   });
 
   it('drops a late answer for an earlier load', async () => {
@@ -239,6 +257,7 @@ describe('ReaderPage', () => {
     const reader = fixture.componentInstance;
     // Gallery 7 is still loading when the page loads gallery 42 again.
     const late = reader.load(7);
+    await settle();
     await reader.load(42);
     http.expectOne(`${API}/galleries/7`).flush({ ...GALLERY, id: 7, title: { ...GALLERY.title, pretty: 'Other' } });
     await late;

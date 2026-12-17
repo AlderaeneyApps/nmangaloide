@@ -1,7 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Toast } from '@capacitor/toast';
 
-import { DB_NMANGALOIDE } from '../constants';
 import { DatabaseService } from './database.service';
 import { SQLiteService } from './sqlite.service';
 
@@ -27,9 +26,6 @@ export class InitializeAppService {
       }
       // Create or upgrade the nmangaloide database and open the shared connection.
       await this.databaseService.open();
-      if (this.platform === 'web') {
-        await this.sqliteService.saveToStore(DB_NMANGALOIDE);
-      }
       this.isAppInit = true;
     } catch (error) {
       // Nothing opened the database: let whatever waits for it fail now.

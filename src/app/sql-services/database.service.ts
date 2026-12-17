@@ -54,13 +54,13 @@ export class DatabaseService {
    * The whole database as a JSON backup, in the SQLite plugin's export format.
    * The backup itself isn't encrypted, so it can be imported on any device.
    */
-  async exportJson(): Promise<string> {
-    const db = await this.connection();
-    const { export: data } = await db.exportToJson('full');
-    if (!data) {
-      throw new Error('The database could not be exported.');
-    }
-    return JSON.stringify(data, null, 2);
+  exportJson(): Promise<string> {
+    return this.track(async () => {
+      const db = await this.connection();
+      const { export: data } = await db.exportToJson('full');
+      if (!data) throw new Error('The database could not be exported.');
+      return JSON.stringify(data);
+    });
   }
 
   /**
@@ -125,6 +125,16 @@ export class DatabaseService {
     });
   }
 
+  /** One transaction and, on web, one IndexedDB flush for the whole batch. */
+  runBatch(statement: string, rows: unknown[][]): Promise<void> {
+    if (!rows.length) return Promise.resolve();
+    return this.track(async () => {
+      const db = await this.connection();
+      await db.executeSet(rows.map(values => ({ statement, values })), true);
+      if (this.sqlite.platform === 'web') await this.sqlite.saveToStore(DB_NMANGALOIDE);
+    });
+  }
+
   /** Runs `work`, keeping it in `running` until it settles. */
   private track<T>(work: () => Promise<T>): Promise<T> {
     const promise = work();
@@ -175,6 +185,18 @@ function parseBackup(json: string): JsonSQLite {
   }
   if (backup.version > NMANGALOIDE_DB_VERSION) {
     throw new NewerBackupError(backup.version);
+  }
+  // The plugin accepts generic SQLite exports. Refuse unrelated or partial
+  // exports before enabling overwrite on the user's database.
+  if (!Number.isInteger(backup.version) || backup.version < 1 || backup.mode !== 'full') {
+    throw new InvalidBackupError();
+  }
+  const required = ['tag_preferences'];
+  if (backup.version >= 2) required.push('app_settings');
+  if (backup.version >= 3) required.push('saved_galleries');
+  const names = new Set(backup.tables.map((table) => table?.name));
+  if (names.size !== backup.tables.length || required.some((name) => !names.has(name))) {
+    throw new InvalidBackupError();
   }
   return backup as JsonSQLite;
 }

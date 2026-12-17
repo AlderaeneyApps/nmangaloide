@@ -38,7 +38,8 @@ import { BackButtonComponent } from '../../components/back-button/back-button.co
 import { isCancelled } from '../../native/file-saver';
 import { BACK_PARAM, SEARCH_PARAM } from '../../navigation';
 import { DownloadService } from '../../services/download.service';
-import { GalleryDetailsService } from '../../services/gallery-details.service';
+import { ComicViewService } from '../../services/comic-view.service';
+import { LocalPageDirective } from '../../services/local-comic';
 import { FavoritesSyncService } from '../../services/favorites-sync.service';
 import { SavedGalleriesService } from '../../services/saved-galleries.service';
 import { buildGallerySearchQuery } from '../../services/tag-preferences.service';
@@ -57,7 +58,9 @@ const GROUP_ORDER: readonly TagType[] = ['artist', 'group', 'parody', 'character
   selector: 'app-gallery',
   templateUrl: './gallery.page.html',
   styleUrls: ['./gallery.page.scss'],
+  providers: [ComicViewService],
   imports: [
+    LocalPageDirective,
     RouterLink,
     IonHeader,
     IonToolbar,
@@ -78,7 +81,7 @@ const GROUP_ORDER: readonly TagType[] = ['artist', 'group', 'parody', 'character
   ],
 })
 export class GalleryPage implements OnDestroy {
-  private readonly details = inject(GalleryDetailsService);
+  protected readonly comic = inject(ComicViewService);
   private readonly cdn = inject(CdnService);
   private readonly router = inject(Router);
   private readonly transloco = inject(TranslocoService);
@@ -93,13 +96,6 @@ export class GalleryPage implements OnDestroy {
   readonly id = input.required<string>();
 
   protected readonly gallery = signal<GalleryDetailResponse | null>(null);
-  /**
-   * A downloaded gallery's pages, unpacked on the device by page number. Used for the
-   * thumbnails, and kept while this page is open so the reader opens them at once.
-   */
-  private readonly localPages = signal<ReadonlyMap<number, string>>(new Map());
-  /** The gallery whose unpacked pages this page is holding, if any. */
-  private heldPages: number | null = null;
   /** Increases with every load, so a late answer for an earlier one is dropped. */
   private loads = 0;
   protected readonly loading = signal(true);
@@ -112,13 +108,20 @@ export class GalleryPage implements OnDestroy {
   /** 'downloaded', 'queued', 'downloading', 'failed' or null (not downloaded). */
   protected readonly downloadState = computed(() => this.downloads.stateOf(Number(this.id())));
 
+  private readonly firstPage = computed(() => {
+    const pages = this.comic.pages();
+    return pages.get(Math.min(...pages.keys()));
+  });
+
   /** A saved cover (favorite or download) works offline; otherwise it comes from the CDN. */
   protected readonly coverUrl = computed(() => {
     const id = Number(this.id());
     const saved =
       this.saved.favorites().find((gallery) => gallery.id === id)?.cover_base64 ??
       this.downloads.downloaded().find((gallery) => gallery.id === id)?.cover_base64;
-    return saved || this.cdn.thumbnailUrl(this.gallery()?.cover.path);
+    const first = this.firstPage();
+    const local = first?.url();
+    return saved || (local === undefined ? this.cdn.thumbnailUrl(this.gallery()?.cover.path) : local);
   });
   protected readonly coverRatio = computed(() => {
     const cover = this.gallery()?.cover;
@@ -149,11 +152,13 @@ export class GalleryPage implements OnDestroy {
     );
   });
 
-  /** Every page as a small thumbnail (from the CDN's thumbnail servers, not the full-size images). */
+  private readonly orderedPages = computed(() => [...(this.gallery()?.pages ?? [])].sort((a, b) => a.number - b.number));
+
+  /** Reserve space even while a nearby local image is loading. */
   protected readonly pageThumbnails = computed(() =>
-    [...(this.gallery()?.pages ?? [])].sort((a, b) => a.number - b.number).map((page) => ({
+    this.orderedPages().map((page) => ({
       number: page.number,
-      url: this.localPages().get(page.number) ?? this.cdn.thumbnailUrl(page.thumbnail),
+      url: this.thumbnailUrl(page.number, page.thumbnail),
       /** Tapping a thumbnail opens the reader on that page. */
       params: { ...this.readerParams(), page: page.number },
       ratio:
@@ -181,50 +186,36 @@ export class GalleryPage implements OnDestroy {
     });
     this.saved.load().catch(() => undefined);
     this.downloads.init().catch(() => undefined);
-    effect(() => {
-      void this.load(Number(this.id()));
-    });
-    // Once downloaded (now, or when its download finishes), the pages come from the device.
+    // A download can finish or be removed while the detail stays open.
+    let previous: { id: number; downloaded: boolean } | undefined;
     effect(() => {
       const id = Number(this.id());
       const downloaded = this.downloadState() === 'downloaded';
-      untracked(() => this.holdPages(downloaded ? id : null));
+      if (previous?.id !== id || (!previous.downloaded && downloaded)) {
+        untracked(() => void this.load(id));
+      } else if (previous.downloaded && !downloaded) {
+        this.comic.clearLocalPages();
+      }
+      previous = { id, downloaded };
+    });
+    effect(() => {
+      const first = this.firstPage();
+      if (first) void first.load();
     });
   }
 
-  /** The unpacked pages are temporary: deleted on leaving (unless the reader still uses them). */
   ngOnDestroy(): void {
-    this.holdPages(null);
+    ++this.loads;
   }
 
-  private holdPages(id: number | null): void {
-    if (this.heldPages === id) {
-      return;
-    }
-    if (this.heldPages !== null) {
-      void this.downloads.releasePages(this.heldPages);
-    }
-    this.heldPages = id;
-    this.localPages.set(new Map());
-    if (id !== null) {
-      this.downloads
-        .getPages(id)
-        .then((pages) => {
-          if (this.heldPages === id) {
-            this.localPages.set(pages);
-          }
-        })
-        .catch(() => undefined);
-    }
+  private thumbnailUrl(number: number, path: string): string | null {
+    const url = this.comic.pages().get(number)?.url();
+    return url === undefined ? this.cdn.thumbnailUrl(path) : url;
   }
 
-  /** A page that can't be shown from the device (e.g. its file was deleted) falls back to the CDN. */
   protected onThumbnailError(number: number): void {
-    if (this.localPages().has(number)) {
-      const pages = new Map(this.localPages());
-      pages.delete(number);
-      this.localPages.set(pages);
-    }
+    const page = this.comic.pages().get(number);
+    if (page?.url()) page.fail();
   }
 
   /** Queues the gallery's pages for download in the background. */
@@ -349,7 +340,7 @@ export class GalleryPage implements OnDestroy {
     this.loading.set(true);
     this.error.set(false);
     try {
-      const [gallery] = await Promise.all([this.details.get(id), this.cdn.load().catch(() => undefined)]);
+      const gallery = await this.comic.load(id);
       if (load === this.loads) {
         this.gallery.set(gallery);
       }

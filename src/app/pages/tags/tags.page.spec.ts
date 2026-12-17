@@ -215,6 +215,24 @@ describe('TagsPage', () => {
     expect(db.rows.has(1)).toBe(false);
   });
 
+  it('coalesces repeated scroll events and stops at the last page', async () => {
+    await setUp();
+    await openType('tag', [tag(1, 'one'), tag(1, 'one')], 3);
+    const complete = vi.fn();
+    const page = fixture.componentInstance as unknown as { loadMore(event: unknown): Promise<void> };
+    const next = () => page.loadMore({ target: { complete } });
+    const requests = [next(), next()];
+    http.expectOne(listUrl('tag', 2)).flush({ result: [tag(2, 'two'), tag(2, 'two')], num_pages: 3 });
+    await Promise.all(requests);
+    const last = next();
+    http.expectOne(listUrl('tag', 3)).flush({ result: [tag(3, 'three')], num_pages: 3 });
+    await last;
+    await next();
+    await settle();
+    expect(complete).toHaveBeenCalledTimes(4);
+    expect(buttons('tag')).toHaveLength(3);
+  });
+
   it('loads the next page of a type when scrolling', async () => {
     await setUp();
     await openType('tag', [tag(1, 'ahegao')], 2);

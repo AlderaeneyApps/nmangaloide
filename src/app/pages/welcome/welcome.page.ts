@@ -197,7 +197,7 @@ export class WelcomePage {
 
   protected async onImportFileChosen(event: Event): Promise<void> {
     const file = (event.target as HTMLInputElement).files?.[0];
-    if (!file) {
+    if (!file || this.busy()) {
       return;
     }
     this.busy.set('import');

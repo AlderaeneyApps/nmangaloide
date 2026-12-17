@@ -24,6 +24,7 @@ import { TAG_TYPES, TagResponse, TagType, TagsService } from '../../api';
 import { BackButtonComponent } from '../../components/back-button/back-button.component';
 import { TagToggleComponent } from '../../components/tag-toggle/tag-toggle.component';
 import { TagInfo, TagPreferencesService } from '../../services/tag-preferences.service';
+import { unseenItems } from '../../pagination';
 import { MenuButtonComponent } from '../../components/menu-button/menu-button.component';
 
 export type TagsTab = 'selected' | TagType;
@@ -42,6 +43,8 @@ class TagTypeList {
   readonly loading = signal(false);
   readonly error = signal(false);
   readonly hasMore = signal(false);
+  readonly seen = new Set<number>();
+  loadingMore = false;
   page = 0;
   /** The search the list was loaded for; null until the tab is first opened. */
   loadedQuery: string | null = null;
@@ -147,6 +150,9 @@ export class TagsPage implements OnInit {
     const query = this.query();
     const generation = ++list.generation;
     list.loadedQuery = query;
+    list.seen.clear();
+    list.loadingMore = false;
+    list.hasMore.set(false);
     list.page = 0;
     list.error.set(false);
     list.loading.set(true);
@@ -161,12 +167,12 @@ export class TagsPage implements OnInit {
         const response = await firstValueFrom(this.tagsService.listByType(type, 'name', 1, PER_PAGE));
         tags = response.result;
         hasMore = 1 < response.num_pages && response.result.length > 0;
-        list.page = 1;
       }
       if (generation !== list.generation) {
         return;
       }
-      list.tags.set(tags);
+      list.page = query ? 0 : 1;
+      list.tags.set(unseenItems(tags, list.seen));
       list.hasMore.set(hasMore);
     } catch {
       if (generation === list.generation) {
@@ -195,16 +201,18 @@ export class TagsPage implements OnInit {
     try {
       if (tab !== 'selected' && !this.query()) {
         const list = this.lists[tab];
+        if (!list.hasMore() || list.loading() || list.loadingMore) return;
         const generation = list.generation;
-        const response = await firstValueFrom(this.tagsService.listByType(tab, 'name', list.page + 1, PER_PAGE));
-        if (generation === list.generation) {
-          list.page += 1;
+        list.loadingMore = true;
+        try {
+          const response = await firstValueFrom(this.tagsService.listByType(tab, 'name', list.page + 1, PER_PAGE));
+          if (generation !== list.generation) return;
+          list.page++;
           list.hasMore.set(list.page < response.num_pages && response.result.length > 0);
-          // Pages can overlap if tags are added meanwhile, so skip ones already shown.
-          list.tags.update((current) => {
-            const seen = new Set(current.map((tag) => tag.id));
-            return [...current, ...response.result.filter((tag) => !seen.has(tag.id))];
-          });
+          const fresh = unseenItems(response.result, list.seen);
+          if (fresh.length) list.tags.update((current) => [...current, ...fresh]);
+        } finally {
+          if (generation === list.generation) list.loadingMore = false;
         }
       }
     } catch {

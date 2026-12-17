@@ -17,6 +17,12 @@ buildscript {
 
 apply from: "variables.gradle"
 
+// Capacitor 8 plugins look up these properties on their own project.
+// Give each module explicit values before its build script runs.
+subprojects {
+    apply from: rootProject.file('variables.gradle')
+}
+
 allprojects {
     repositories {
         google()
@@ -24,6 +30,6 @@ allprojects {
     }
 }
 
-task clean(type: Delete) {
-    delete rootProject.buildDir
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
 }

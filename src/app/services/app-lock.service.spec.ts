@@ -122,6 +122,17 @@ describe('AppLockService', () => {
     expect(authenticate).toHaveBeenCalledOnce();
   });
 
+  it('ignores a successful prompt from before the app went into the background', async () => {
+    const lock = await open();
+    await send('left', 'background');
+    await end('ok');
+    expect(lock.locked()).toBe(true);
+    await send('returned');
+    expect(authenticate).toHaveBeenCalledTimes(2);
+    await end('ok');
+    expect(lock.locked()).toBe(false);
+  });
+
   it('stays locked after cancelling, without asking again until the button is tapped', async () => {
     const lock = await open();
     await send('left');

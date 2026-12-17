@@ -129,6 +129,7 @@ export class SavedGalleriesService {
   private readonly cdn = inject(CdnService);
 
   private readonly _favorites = signal<SavedGallery[]>([]);
+  private filling: Promise<void> | null = null;
   private loading: Promise<void> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
 
@@ -166,10 +167,17 @@ export class SavedGalleriesService {
   }
 
   /** Backfill older rows once using the details already on the device. */
-  async fillSummaries(): Promise<void> {
+  fillSummaries(): Promise<void> {
+    // Downloads and favorites both start this migration during startup.
+    this.filling ??= this.backfill().finally(() => this.filling = null);
+    return this.filling;
+  }
+
+  private async backfill(): Promise<void> {
     const rows = await this.db.query<{ id: number; details_json: string }>(
       'SELECT id, details_json FROM saved_galleries WHERE language IS NULL OR tags_json IS NULL',
     );
+    const updates: unknown[][] = [];
     for (const row of rows) {
       let language = '';
       let tags = '[]';
@@ -180,11 +188,17 @@ export class SavedGalleriesService {
       } catch {
         // Keep galleries with unreadable details visible without filters.
       }
-      await this.db.run(
-        'UPDATE saved_galleries SET language = COALESCE(language, ?), tags_json = COALESCE(tags_json, ?) WHERE id = ?',
-        [language, tags, row.id],
-      );
+      updates.push([language, tags, row.id]);
+      if (updates.length === 100) await this.saveSummaries(updates.splice(0));
     }
+    if (updates.length) await this.saveSummaries(updates);
+  }
+
+  private saveSummaries(rows: unknown[][]): Promise<void> {
+    return this.db.runBatch(
+      'UPDATE saved_galleries SET language = COALESCE(language, ?), tags_json = COALESCE(tags_json, ?) WHERE id = ?',
+      rows,
+    );
   }
 
   /** Only favorites and completed downloads keep a position. Wait for any pending reader save. */
@@ -233,8 +247,8 @@ export class SavedGalleriesService {
     });
   }
 
-  addFavorite(gallery: GalleryDetailResponse): Promise<void> {
-    return this.enqueue(() => this.writeAdd(gallery));
+  addFavorite(gallery: GalleryDetailResponse, checkCurrent?: () => void): Promise<void> {
+    return this.enqueue(() => this.writeAdd(gallery, checkCurrent));
   }
 
   removeFavorite(id: number): Promise<void> {
@@ -244,11 +258,10 @@ export class SavedGalleriesService {
   /**
    * Saves the gallery's details and its cover (as base64) on the device, without
    * changing whether it's a favorite or downloaded. Shared by favorites and downloads.
-   * Resolves with the cover now saved: the one just fetched or, when it can't be fetched
-   * (offline), the one saved before; null if there's none.
+   * Reuse existing artwork. Passing a local cover (including null) skips network access.
    */
-  async saveGallery(gallery: GalleryDetailResponse): Promise<string | null> {
-    const cover = await this.downloadCover(gallery.cover.path);
+  async saveGallery(gallery: GalleryDetailResponse, localCover?: string | null): Promise<string | null> {
+    const cover = localCover === undefined ? await this.resolveCover(gallery) : localCover;
     await this.db.run(
       `INSERT INTO saved_galleries (
          id, media_id, title_english, title_japanese, title_pretty, num_pages, num_favorites, upload_date,
@@ -284,6 +297,10 @@ export class SavedGalleriesService {
     return cover ?? (await this.savedCover(gallery.id));
   }
 
+  private async resolveCover(gallery: GalleryDetailResponse): Promise<string | null> {
+    return (await this.savedCover(gallery.id)) ?? this.downloadCover(gallery.cover.path);
+  }
+
   /** The cover kept in the database for a saved gallery, if any. */
   private async savedCover(id: number): Promise<string | null> {
     const [row] = await this.db.query<{ cover_base64: string | null }>(
@@ -293,8 +310,12 @@ export class SavedGalleriesService {
     return row?.cover_base64 ?? null;
   }
 
-  private async writeAdd(gallery: GalleryDetailResponse): Promise<void> {
-    const cover = await this.saveGallery(gallery);
+  private async writeAdd(gallery: GalleryDetailResponse, checkCurrent?: () => void): Promise<void> {
+    checkCurrent?.();
+    const artwork = await this.resolveCover(gallery);
+    checkCurrent?.();
+    const cover = await this.saveGallery(gallery, artwork);
+    checkCurrent?.();
     const now = Date.now();
     await this.db.run('UPDATE saved_galleries SET is_favorite = 1, favorited_at = ?, updated_at = ? WHERE id = ?', [
       now,

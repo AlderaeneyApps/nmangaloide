@@ -143,6 +143,16 @@ describe('DownloadNotificationService', () => {
       expect(notifications.cancel).toHaveBeenCalledWith(DOWNLOAD_NOTIFICATION_ID);
     });
 
+    it('retries a failed iOS notification on the next progress event', async () => {
+      notifications.show.mockRejectedValueOnce(new Error('temporarily unavailable'));
+      setActive(false);
+      jobs.set([job(1, 'downloading', 3)]);
+      await settle();
+      jobs.set([job(1, 'downloading', 4)]);
+      await settle();
+      expect(notifications.show).toHaveBeenCalledTimes(2);
+    });
+
     it('removes the notification and stops when the downloads finish', async () => {
       jobs.set([job(1, 'downloading', 39)]);
       setActive(false);

@@ -113,6 +113,17 @@ describe('HomePage', () => {
     ).toBe('/gallery/1?from=%2F');
   });
 
+  it('shows distinct results before the thumbnail server responds', async () => {
+    http.expectOne(`${BASE}/galleries?page=1&per_page=25`)
+      .flush({ result: [gallery(1), gallery(1)], num_pages: 1 });
+    const cdn = http.expectOne(`${BASE}/cdn`);
+    await settle();
+    expect(fixture.nativeElement.querySelectorAll('app-gallery-card')).toHaveLength(1);
+    cdn.flush({ thumb_servers: ['https://t.example'] });
+    await settle();
+    expect(fixture.nativeElement.querySelector('img').src).toContain('https://t.example/');
+  });
+
   it('should append the next page when scrolling', async () => {
     http
       .expectOne(`${BASE}/galleries?page=1&per_page=25`)
@@ -180,6 +191,19 @@ describe('HomePage', () => {
       await settle();
     });
 
+    it('opens the sort menu from its own toolbar button', async () => {
+      const button = fixture.nativeElement.querySelector('[data-action="sort"]') as HTMLElement;
+      const menu = fixture.nativeElement.querySelector('[data-menu="sort"]') as HTMLIonPopoverElement;
+      button.click();
+      fixture.detectChanges();
+      expect(menu.isOpen).toBe(true);
+      expect(menu.event?.target).toBe(button);
+      await fixture.whenStable();
+      await menu.dismiss();
+      await settle();
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+    });
+
     it('puts the sort button just before the search button', () => {
       const buttons = fixture.nativeElement.querySelectorAll('ion-buttons[slot="end"] ion-button');
       expect([...buttons].map((button) => (button as HTMLElement).dataset['action'])).toEqual(['sort', 'search']);
@@ -229,7 +253,7 @@ describe('HomePage', () => {
 
     it('keeps the sort when loading more results', async () => {
       await setSort('popular');
-      http.expectOne(sorted('pages:>0', 'popular')).flush(EMPTY);
+      http.expectOne(sorted('pages:>0', 'popular')).flush({ ...EMPTY, result: [gallery(1)] });
       await settle();
 
       const complete = vi.fn().mockResolvedValue(undefined);

@@ -342,59 +342,92 @@ describe('DownloadService', () => {
   });
 
   describe('reading a download', () => {
-    it('unpacks the CBZ into a temporary folder and removes it when done', async () => {
-      storage.seed(ROOT, '1.cbz', cbzOf(gallery(1, 2), [2, 1]));
+    it('opens a nested image on demand without writing temporary files', async () => {
+      const zip = new ZipWriter();
+      storage.seed(ROOT, '01.CBZ', bytesToBase64(concat([
+        zip.add('pages/002.webp', new Uint8Array([1, 2])), zip.finish(),
+      ])));
       setUp();
-
-      expect([...(await service.getPages(1))]).toEqual([
-        [2, 'app-src:reader/1/002.webp'],
-        [1, 'app-src:reader/1/001.webp'],
-      ]);
-      expect(atob(await appFiles.read('reader', '1', '001.webp'))).toBe('page 1');
-      expect(appFiles.keys('reader')).toEqual(['1/001.webp', '1/002.webp']);
-
-      await service.releasePages(1);
+      const handle = service.openComic(1);
+      const page = (await handle.ready)!.pages.get(2)!;
+      expect(page.url()).toBeNull();
+      const create = vi.spyOn(URL, 'createObjectURL');
+      await Promise.all([page.load(), page.load()]);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/webp', size: 2 }));
+      expect(page.url()).toMatch(/^blob:/);
       expect(appFiles.keys('reader')).toEqual([]);
+      handle.release();
+      create.mockRestore();
     });
 
-    it('removes pages left unpacked for another comic first', async () => {
-      await appFiles.write('reader', '1', '001.webp', 'AAAA');
-      storage.seed(ROOT, '2.cbz', cbzOf(gallery(2, 1), [1]));
-      setUp();
-      await service.getPages(2);
-      expect(appFiles.keys('reader')).toEqual(['2/001.webp']);
-    });
-
-    it('keeps the pages of another comic that is still in use', async () => {
-      storage.seed(ROOT, '1.cbz', cbzOf(gallery(1, 1), [1]));
-      storage.seed(ROOT, '2.cbz', cbzOf(gallery(2, 1), [1]));
-      setUp();
-      await service.getPages(1);
-      await service.getPages(2);
-      expect(appFiles.keys('reader')).toEqual(['1/001.webp', '2/001.webp']);
-      await service.releasePages(1);
-      expect(appFiles.keys('reader')).toEqual(['2/001.webp']);
-    });
-
-    it('shares unpacked pages, deleting them only once nothing uses them', async () => {
+    it('shares one read and revokes URLs only after both views close', async () => {
       storage.seed(ROOT, '1.cbz', cbzOf(gallery(1, 2), [1, 2]));
       setUp();
-      const first = await service.getPages(1);
-      const readBytes = vi.spyOn(storage, 'readBytes');
-      // e.g. the reader opened from the gallery details: no unpacking again.
-      expect(await service.getPages(1)).toBe(first);
-      expect(readBytes).not.toHaveBeenCalled();
-
-      await service.releasePages(1);
-      expect(appFiles.keys('reader')).toEqual(['1/001.webp', '1/002.webp']);
-      await service.releasePages(1);
-      expect(appFiles.keys('reader')).toEqual([]);
+      const read = vi.spyOn(storage, 'readBytes');
+      const revoke = vi.spyOn(URL, 'revokeObjectURL');
+      const first = service.openComic(1);
+      const second = service.openComic(1);
+      expect(first.ready).toBe(second.ready);
+      const comic = (await first.ready)!;
+      expect(comic.details).toEqual(gallery(1, 2));
+      expect(read).toHaveBeenCalledTimes(1);
+      const page = comic.pages.get(1)!;
+      await page.load();
+      const url = page.url();
+      expect(comic.pages.get(2)!.url()).toBeNull();
+      first.release();
+      first.release();
+      await Promise.resolve();
+      expect(revoke).not.toHaveBeenCalled();
+      second.release();
+      await Promise.resolve();
+      expect(revoke).toHaveBeenCalledWith(url);
+      revoke.mockRestore();
     });
 
-    it('has no pages for a gallery that is not downloaded', async () => {
+    it('falls back to a single full local read if the provider stops supporting seeks', async () => {
+      const zip = new ZipWriter();
+      const file = concat([
+        zip.add('001.jpg', new Uint8Array(100000)),
+        zip.add('002.jpg', new Uint8Array(100000)),
+        zip.finish(),
+      ]);
+      storage.seed(ROOT, '1.cbz', bytesToBase64(file));
+      const range = vi.fn(async (offset: number, length: number) => {
+        if (offset < 120000) throw new Error('Seek unavailable');
+        return file.subarray(offset, offset + length);
+      });
+      Object.assign(storage, {
+        fileSize: async () => file.length,
+        readRange: (_entry: unknown, offset: number, length: number) => range(offset, length),
+      });
+      const full = vi.spyOn(storage, 'readBytes');
       setUp();
-      expect((await service.getPages(9)).size).toBe(0);
-      expect(appFiles.files.size).toBe(0);
+      const handle = service.openComic(1);
+      const pages = (await handle.ready)!.pages;
+      expect(full).not.toHaveBeenCalled();
+      expect(range).toHaveBeenCalledTimes(1);
+      await Promise.all([...pages.values()].map((page) => page.load()));
+      expect(full).toHaveBeenCalledTimes(1);
+      expect(pages.get(1)?.url()).toMatch(/^blob:/);
+      expect(pages.get(2)?.url()).toMatch(/^blob:/);
+      handle.release();
+    });
+
+    it('retries missing and invalid files without reusing stale handles', async () => {
+      setUp();
+      const absent = service.openComic(9);
+      expect(await absent.ready).toBeNull();
+      storage.seed(ROOT, '9.cbz', btoa('invalid'));
+      const broken = service.openComic(9);
+      expect(await broken.ready).toBeNull();
+      storage.seed(ROOT, '9.cbz', cbzOf(null, [1]));
+      const valid = service.openComic(9);
+      absent.release();
+      broken.release();
+      expect((await valid.ready)?.pages.has(1)).toBe(true);
+      valid.release();
     });
 
     it('cleans up pages left unpacked when the app was closed while reading', async () => {
@@ -450,8 +483,6 @@ describe('DownloadService', () => {
       storage.seed(ROOT, 'notes.txt'); // not a download
       setUp();
       const ready = service.init();
-      await cdn();
-      await respond(coverUrl(5), image());
       await ready;
 
       expect(service.downloaded().map((g) => g.id)).toEqual([5]);
@@ -460,17 +491,11 @@ describe('DownloadService', () => {
       expect(JSON.parse(db.saved.get(5)!['details_json'] as string).pages).toHaveLength(2);
     });
 
-    it('uses the first page as the cover when the cover cannot be fetched', async () => {
-      storage.seed(ROOT, '5.cbz', cbzOf(gallery(5, 2), [1, 2]));
+    it('uses the first page as the cover without contacting the CDN', async () => {
+      storage.seed(ROOT, '5.cbz', cbzOf(gallery(5, 2), [2, 1]));
       setUp();
-      const ready = service.init();
-      await vi.waitFor(() => {
-        const requests = http.match(`${API}/cdn`);
-        if (!requests.length) throw new Error('waiting');
-        requests.forEach((r) => r.error(new ProgressEvent('offline')));
-      });
-      await ready;
-
+      await service.init();
+      http.expectNone(`${API}/cdn`);
       expect(db.saved.get(5)!['cover_base64']).toBe(`data:image/webp;base64,${btoa('page 1')}`);
     });
 
@@ -530,8 +555,6 @@ describe('DownloadService', () => {
 
       storage.pickResult = { uri: 'content://other', name: 'Other' };
       const chosen = service.chooseFolder();
-      await cdn();
-      await respond(coverUrl(8), image());
       await chosen;
 
       expect(service.downloaded().map((g) => g.id)).toEqual([8]);
@@ -628,6 +651,18 @@ describe('DownloadService', () => {
       await vi.waitFor(() => expect(service.stateOf(1)).toBe('downloaded'));
       expect(service.jobs()).toEqual([]);
       expect(db.saved.get(1)).toMatchObject({ is_downloaded: 1, download_status: null });
+    });
+
+    it('does not enqueue a removed download after a late CDN response', async () => {
+      db.seedSaved({ id: 1, download_status: 'queued', details_json: JSON.stringify(gallery(1, 2)) });
+      setUpNative();
+      await service.init();
+      const request = await vi.waitFor(() => http.expectOne(`${API}/cdn`));
+      await service.remove(1);
+      request.flush({ image_servers: ['https://i.example'] });
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(native.jobs).toEqual([]);
+      expect(service.stateOf(1)).toBeNull();
     });
 
     it('marks a download failed when the native side gives up, and hands it over again on retry', async () => {

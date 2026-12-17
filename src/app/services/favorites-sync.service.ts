@@ -68,6 +68,7 @@ const IDLE: FavoritesSyncStatus = { state: 'idle', pending: 0, completed: 0, fai
 
 /** Thrown to stop a run that was replaced by a newer one (key changed or removed). */
 class Cancelled extends Error {}
+class ReplacedChange extends Error {}
 
 /**
  * Keeps the device's favorites and the nhentai account's favorites the same.
@@ -117,6 +118,8 @@ export class FavoritesSyncService {
   private run = 0;
   /** Ends every pause in progress, so a replaced run notices at once (see `pause`). */
   private readonly waiters = new Set<() => void>();
+  private pausedForImport = false;
+  private observedKey: string | null = null;
   private started = false;
   /** Changes waiting to be sent, next first. */
   private queue: FavoriteChange[] = [];
@@ -138,6 +141,8 @@ export class FavoritesSyncService {
     effect(
       () => {
         const key = this.apiKeys.key();
+        if (this.pausedForImport || this.observedKey === key) return;
+        this.observedKey = key;
         untracked(() => (key ? void this.sync() : this.stop()));
       },
       { injector: this.injector },
@@ -156,7 +161,7 @@ export class FavoritesSyncService {
    */
   async sync(): Promise<void> {
     const run = this.restart();
-    if (!this.apiKeys.hasKey()) {
+    if (this.pausedForImport || !this.apiKeys.hasKey()) {
       this._status.set(IDLE);
       return;
     }
@@ -164,16 +169,19 @@ export class FavoritesSyncService {
     try {
       this._status.set({ ...IDLE, state: 'checking' });
       await this.saved.load();
+      this.check(run);
       const synced = await this.loadSynced(run);
       const remoteIds = await this.remoteFavoriteIds(run);
       const changes = await this.plan(run, remoteIds, synced);
+      this.check(run);
       // Changes the user made while the account was being read come after, and win.
       const later = this.queue;
-      this.queue = [...changes.filter((change) => !later.some((other) => other.id === change.id)), ...later];
+      const changedIds = new Set(later.map((change) => change.id));
+      this.queue = [...changes.filter((change) => !changedIds.has(change.id)), ...later];
       this._status.set({ state: 'syncing', pending: this.queue.length, completed: 0, failed: 0 });
       await this.drain(run);
     } catch (error) {
-      this.fail(error);
+      if (run === this.run) this.fail(error);
     }
   }
 
@@ -183,8 +191,16 @@ export class FavoritesSyncService {
     this._status.set(IDLE);
   }
 
+  /** Foreground events and key changes must also wait for restored favorites. */
+  pauseForImport(): void {
+    this.pausedForImport = true;
+    this.stop();
+  }
+
   /** Starts a sync over (e.g. after a backup replaced the favorites), or stops without an API key. */
   resync(): void {
+    this.pausedForImport = false;
+    this.observedKey = this.apiKeys.key();
     if (this.apiKeys.hasKey()) {
       void this.sync();
     } else {
@@ -207,7 +223,7 @@ export class FavoritesSyncService {
    * same gallery. Does nothing without an API key. Never rejects.
    */
   private async change(change: FavoriteChange): Promise<void> {
-    if (!this.apiKeys.hasKey()) {
+    if (this.pausedForImport || !this.apiKeys.hasKey()) {
       return;
     }
     this.queue = [...this.queue.filter((other) => other.id !== change.id), change];
@@ -236,6 +252,7 @@ export class FavoritesSyncService {
 
   private restart(): number {
     this.run++;
+    this.synced = null;
     this.queue = [];
     for (const wake of [...this.waiters]) {
       wake();
@@ -250,10 +267,14 @@ export class FavoritesSyncService {
         throw new Error(`More than ${this.maxPages} pages of favorites on the account`);
       }
       const response = await this.request(run, () => firstValueFrom(this.remote.list(page)));
-      for (const item of response.result ?? []) {
+      if (!Array.isArray(response.result) || !Number.isSafeInteger(response.num_pages) || response.num_pages < 0) {
+        throw new Error('Invalid favorites page');
+      }
+      for (const item of response.result) {
+        if (!Number.isSafeInteger(item?.id) || item.id <= 0) throw new Error('Invalid favorite ID');
         ids.add(item.id);
       }
-      pages = response.num_pages ?? 1;
+      pages = response.num_pages;
     }
     return ids;
   }
@@ -300,6 +321,8 @@ export class FavoritesSyncService {
         // on the website meanwhile). Both sides still have it.
         continue;
       }
+      this.check(run);
+      if (this.queue.some((change) => change.id === id)) continue;
       await this.saved.removeFavorite(id);
       this.check(run);
       synced.delete(id);
@@ -316,6 +339,7 @@ export class FavoritesSyncService {
   private async stillOnAccount(run: number, id: number): Promise<boolean> {
     try {
       const { favorited } = await this.request(run, () => firstValueFrom(this.galleries.isFavorite(id)));
+      if (typeof favorited !== 'boolean') throw new Error('Missing favorite confirmation');
       return favorited;
     } catch (error) {
       this.check(run);
@@ -338,6 +362,7 @@ export class FavoritesSyncService {
         const ok = await this.apply(run, change);
         // A replaced run stops here: the queue (and the status) now belong to the newer run.
         this.check(run);
+        if (ok === null) continue;
         // A newer change for the same gallery may have replaced it meanwhile.
         this.queue = this.queue.filter((other) => other !== change);
         this._status.update((status) => ({
@@ -355,14 +380,16 @@ export class FavoritesSyncService {
     }
   }
 
-  /** Makes one change; resolves false if it was skipped. Stops the run when the key is refused. */
-  private async apply(run: number, change: FavoriteChange): Promise<boolean> {
+  /** True on success, false on failure, null when superseded before sending. */
+  private async apply(run: number, change: FavoriteChange): Promise<boolean | null> {
     try {
-      await this.request(run, () => this.send(change));
+      await this.request(run, () => this.send(run, change));
+      this.check(run);
       await this.recordSynced(change);
       return true;
     } catch (error) {
       this.check(run);
+      if (error instanceof ReplacedChange) return null;
       const status = error instanceof HttpErrorResponse ? error.status : 0;
       if (status === 401 || status === 403) {
         throw error;
@@ -399,7 +426,14 @@ export class FavoritesSyncService {
     }
   }
 
-  private async send({ kind, id }: FavoriteChange): Promise<void> {
+  private async send(run: number, change: FavoriteChange): Promise<void> {
+    const { kind, id } = change;
+    // The user can reverse a change during the rate-limit delay or while details load.
+    const checkCurrent = () => {
+      this.check(run);
+      if (this.queue[0] !== change) throw new ReplacedChange();
+    };
+    checkCurrent();
     switch (kind) {
       case 'push-add':
         await firstValueFrom(this.galleries.addFavorite(id));
@@ -409,7 +443,9 @@ export class FavoritesSyncService {
         return;
       case 'pull-add':
         if (!this.saved.isFavorite(id)) {
-          await this.saved.addFavorite(await this.details.get(id));
+          const gallery = await this.details.get(id);
+          checkCurrent();
+          if (!this.saved.isFavorite(id)) await this.saved.addFavorite(gallery, checkCurrent);
         }
         return;
     }

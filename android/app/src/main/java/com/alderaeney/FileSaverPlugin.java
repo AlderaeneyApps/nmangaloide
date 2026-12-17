@@ -54,6 +54,12 @@ public class FileSaverPlugin extends Plugin {
             call.reject("Save cancelled", "CANCELLED");
             return;
         }
+        // The picker callback runs on the UI thread. A remote document provider
+        // can take seconds to copy or commit a large backup.
+        execute(() -> copyBackup(call, target));
+    }
+
+    private void copyBackup(PluginCall call, Uri target) {
         File source = cacheFile(call.getString("sourceUri"));
         if (source == null) {
             call.reject("The file to save is gone", "WRITE_FAILED");
@@ -71,12 +77,14 @@ public class FileSaverPlugin extends Plugin {
             while ((read = in.read(buffer)) != -1) {
                 out.write(buffer, 0, read);
             }
-            JSObject ret = new JSObject();
-            ret.put("uri", target.toString());
-            call.resolve(ret);
         } catch (Exception e) {
             call.reject("Could not save the file", "WRITE_FAILED", e);
+            return;
         }
+        // Some providers only report write failures when the stream closes.
+        JSObject ret = new JSObject();
+        ret.put("uri", target.toString());
+        call.resolve(ret);
     }
 
     /** The file behind `sourceUri`, only if it's a file inside the app's cache folder. */

@@ -284,6 +284,47 @@ describe('FavoritesSyncService', () => {
     http.expectNone({ method: 'POST' });
   });
 
+  it('ignores a late gallery from a cancelled account sync', async () => {
+    keys.set('secret');
+    let finish!: (gallery: GalleryDetailResponse) => void;
+    const details = vi.spyOn(TestBed.inject(GalleryDetailsService), 'get')
+      .mockReturnValue(new Promise(resolve => finish = resolve));
+    const done = sync.sync();
+    await expectList(1, page([9]));
+    await vi.waitFor(() => expect(details).toHaveBeenCalledWith(9));
+    sync.stop();
+    finish({ id: 9 } as GalleryDetailResponse);
+    await done;
+    expect(pulled).toEqual([]);
+    expect(sync.status().state).toBe('idle');
+  });
+
+  it('does not interpret an incomplete favorite check as an instruction to delete', async () => {
+    keys.set('secret');
+    seedLocal(1);
+    seedSynced([1]);
+    const done = sync.sync();
+    await expectList(1, page([]));
+    await vi.waitFor(() => http.expectOne(`${API}/galleries/1/favorite`).flush({}));
+    await done;
+    expect(sync.status().state).toBe('error');
+    expect(localIds()).toEqual([1]);
+  });
+
+  it('preserves a favorite re-added while checking its removal', async () => {
+    keys.set('secret');
+    seedLocal(1);
+    seedSynced([1]);
+    const done = sync.sync();
+    await expectList(1, page([]));
+    const check = await vi.waitFor(() => http.expectOne(`${API}/galleries/1/favorite`));
+    await sync.addToAccount(1);
+    check.flush({ favorited: false });
+    await expectRequest('POST', 1);
+    await done;
+    expect(localIds()).toEqual([1]);
+  });
+
   it('changes nothing when the account cannot be read', async () => {
     keys.set('secret');
     seedLocal(1);
@@ -438,6 +479,21 @@ describe('FavoritesSyncService', () => {
   });
 
   describe('init', () => {
+    it('waits for a restore even across a foreground event and account change', async () => {
+      sync.init();
+      sync.pauseForImport();
+      keys.set('other');
+      TestBed.tick();
+      setActive(true);
+      await settle();
+      http.expectNone(() => true);
+      sync.resync();
+      TestBed.tick();
+      await expectList(1, page([]), 'other');
+      await settle();
+      expect(sync.status().state).toBe('done');
+    });
+
     it('starts when a key is set and stops when it is removed', async () => {
       seedLocal(3, 4);
       sync.init();

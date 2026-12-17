@@ -7,6 +7,7 @@ import { BackupService, backupFileName } from './backup.service';
 import { AppSettingsService } from './app-settings.service';
 import { DownloadService } from './download.service';
 import { FavoritesSyncService } from './favorites-sync.service';
+import { GalleryDetailsService } from './gallery-details.service';
 import { SavedGalleriesService } from './saved-galleries.service';
 import { TagPreferencesService } from './tag-preferences.service';
 
@@ -18,7 +19,7 @@ describe('BackupService', () => {
   let settings: { reload: ReturnType<typeof vi.fn> };
   let savedGalleries: { reload: ReturnType<typeof vi.fn> };
   let downloads: { resetAfterImport: ReturnType<typeof vi.fn> };
-  let favoritesSync: { stop: ReturnType<typeof vi.fn>; resync: ReturnType<typeof vi.fn> };
+  let favoritesSync: { pauseForImport: ReturnType<typeof vi.fn>; resync: ReturnType<typeof vi.fn> };
   let saveAs: ReturnType<typeof vi.fn>;
   let cacheFiles: { write: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> };
   let service: BackupService;
@@ -32,7 +33,7 @@ describe('BackupService', () => {
     settings = { reload: vi.fn().mockResolvedValue(undefined) };
     savedGalleries = { reload: vi.fn().mockResolvedValue(undefined) };
     downloads = { resetAfterImport: vi.fn().mockResolvedValue(undefined) };
-    favoritesSync = { stop: vi.fn(), resync: vi.fn() };
+    favoritesSync = { pauseForImport: vi.fn(), resync: vi.fn() };
     saveAs = vi.fn().mockResolvedValue({ uri: 'content://picked/backup.json' });
     cacheFiles = {
       write: vi.fn().mockResolvedValue('file:///data/user/0/com.alderaeney/cache/nmangaloide-backup-2026-10-18.json'),
@@ -40,6 +41,7 @@ describe('BackupService', () => {
     };
     TestBed.configureTestingModule({
       providers: [
+        { provide: GalleryDetailsService, useValue: { clear: vi.fn() } },
         { provide: DatabaseService, useValue: database },
         { provide: TagPreferencesService, useValue: tags },
         { provide: AppSettingsService, useValue: settings },
@@ -112,6 +114,26 @@ describe('BackupService', () => {
     expect(downloads.resetAfterImport).toHaveBeenCalled();
   });
 
+  it('invalidates cached details and waits for favorites before applying an imported account', async () => {
+    let finish!: () => void;
+    savedGalleries.reload.mockReturnValue(new Promise<void>(resolve => finish = resolve));
+    const restoring = service.importFromFile(new Blob(['{}']));
+    await vi.waitFor(() => expect(savedGalleries.reload).toHaveBeenCalled());
+    expect(TestBed.inject(GalleryDetailsService).clear).toHaveBeenCalled();
+    expect(settings.reload).not.toHaveBeenCalled();
+    await expect(service.importFromFile(new Blob(['{}']))).rejects.toThrow('already in progress');
+    expect(database.importJson).toHaveBeenCalledTimes(1);
+    finish();
+    await restoring;
+    expect(settings.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not sync stale favorites when the database was replaced but reload failed', async () => {
+    savedGalleries.reload.mockRejectedValue(new Error('read failed'));
+    await expect(service.importFromFile(new Blob(['{}']))).rejects.toThrow('read failed');
+    expect(favoritesSync.resync).not.toHaveBeenCalled();
+  });
+
   it('does not reload when the import fails', async () => {
     database.importJson.mockRejectedValue(new Error('bad file'));
     await expect(service.importFromFile(new Blob(['x']))).rejects.toThrow('bad file');
@@ -120,7 +142,7 @@ describe('BackupService', () => {
 
   it('stops the favorites sync during an import and starts it over with the imported favorites', async () => {
     database.importJson.mockImplementation(async () => {
-      expect(favoritesSync.stop).toHaveBeenCalled();
+      expect(favoritesSync.pauseForImport).toHaveBeenCalled();
       expect(favoritesSync.resync).not.toHaveBeenCalled();
     });
     await service.importFromFile(new Blob(['{"tables":[]}']));

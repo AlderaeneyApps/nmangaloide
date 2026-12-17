@@ -19,7 +19,7 @@
       <ion-title>{{ 'HOME.TITLE' | transloco }}</ion-title>
     }
     <ion-buttons slot="end">
-      <ion-button id="home-sort-button" data-action="sort" [attr.aria-label]="'HOME.SORT' | transloco">
+      <ion-button data-action="sort" (click)="sortAnchor.set($event)" [attr.aria-expanded]="!!sortAnchor()" [attr.aria-label]="'HOME.SORT' | transloco">
         <ion-icon slot="icon-only" name="swap-vertical" [color]="sort() === 'date' ? undefined : 'primary'" aria-hidden="true"></ion-icon>
       </ion-button>
       @if (searchOpen()) {
@@ -35,7 +35,7 @@
   </ion-toolbar>
 </ion-header>
 
-<ion-popover trigger="home-sort-button" [dismissOnSelect]="true">
+<ion-popover data-menu="sort" [isOpen]="!!sortAnchor()" [event]="sortAnchor()" (didDismiss)="sortAnchor.set(null)" [dismissOnSelect]="true">
   <ng-template>
     <ion-list lines="none">
       @for (option of sortOptions; track option) {

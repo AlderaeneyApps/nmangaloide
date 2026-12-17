@@ -23,7 +23,15 @@ export function safeBackUrl(url: string | null | undefined): string | null {
   if (!url || !url.startsWith('/') || url.startsWith('//') || url.startsWith('/\\')) {
     return null;
   }
-  return url;
+  // A URL parser strips tabs/newlines and normalizes dot segments. Reject
+  // paths that would become a different authority or an ambiguous // path.
+  try {
+    const parsed = new URL(url, PARSE_BASE);
+    if (parsed.origin !== PARSE_BASE || parsed.pathname.startsWith('//') || /[\\\t\r\n]/.test(url)) return null;
+    return url;
+  } catch {
+    return null;
+  }
 }
 
 /** Query parameter of the home page holding a gallery search, e.g. `/?q=artist:"someone"`. */

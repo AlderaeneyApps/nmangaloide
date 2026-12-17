@@ -222,16 +222,10 @@ export class SettingsPage implements OnInit {
     if (this.busy()) {
       return;
     }
-    let destination: ExportDestination = 'device';
-    if (isNative) {
-      const choice = await this.chooseExportDestination();
-      if (!choice) {
-        return;
-      }
-      destination = choice;
-    }
     this.busy.set('export');
     try {
+      const destination = isNative ? await this.chooseExportDestination() : 'device';
+      if (!destination) return;
       await this.backup.exportToFile(destination);
       await this.toast(destination === 'device' && isNative ? 'SETTINGS.EXPORT_SAVED' : 'SETTINGS.EXPORT_DONE', 'success');
     } catch (error) {
@@ -282,7 +276,7 @@ export class SettingsPage implements OnInit {
 
   protected async onImportFileChosen(event: Event): Promise<void> {
     const file = (event.target as HTMLInputElement).files?.[0];
-    if (!file) {
+    if (!file || this.busy()) {
       return;
     }
     this.busy.set('import');

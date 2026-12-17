@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { GalleriesService } from '../api';
 import { GalleryDetailsService } from './gallery-details.service';
@@ -30,6 +30,19 @@ describe('GalleryDetailsService', () => {
     await expect(service.get(1)).rejects.toThrow('offline');
     expect(await service.get(1)).toEqual({ id: 1 });
     expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains a newer cached response when an evicted request fails late', async () => {
+    const slow = new Subject<never>();
+    get.mockReturnValueOnce(slow);
+    const old = service.get(1);
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    for (let id = 2; id <= 21; id++) await service.get(id);
+    const replacement = service.get(1);
+    await replacement;
+    slow.error(new Error('timeout'));
+    await expect(old).rejects.toThrow('timeout');
+    expect(service.get(1)).toBe(replacement);
   });
 
   it('keeps only the most recently used galleries', async () => {

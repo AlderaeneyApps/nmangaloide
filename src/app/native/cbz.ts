@@ -121,58 +121,87 @@ export interface ZipEntry {
   bytes(): Promise<Uint8Array>;
 }
 
-/** The files in a ZIP, from its central directory. Throws if it isn't a ZIP. */
+type ReadRange = (offset: number, length: number) => Promise<Uint8Array>;
+export const MAX_TRAILER = 22 + 0xffff;
+
+function viewOf(bytes: Uint8Array): DataView {
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
+function directory(tail: Uint8Array, start: number) {
+  const view = viewOf(tail);
+  for (let i = tail.length - 22; i >= 0; i--) {
+    if (view.getUint32(i, true) !== END_OF_CENTRAL_DIRECTORY || i + 22 + view.getUint16(i + 20, true) !== tail.length) continue;
+    const count = view.getUint16(i + 10, true);
+    const length = view.getUint32(i + 12, true);
+    const offset = view.getUint32(i + 16, true);
+    if (offset + length > start + i || count * 46 > length) throw new Error('Damaged ZIP directory');
+    return { count, length, offset };
+  }
+  throw new Error('Not a ZIP file');
+}
+
+/** In-memory path for browsers and providers that cannot seek. */
 export function readZip(zip: Uint8Array): ZipEntry[] {
-  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
-  // The end record is at the end, before an optional comment of up to 64 KB.
-  let end = -1;
-  for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--) {
-    if (view.getUint32(i, true) === END_OF_CENTRAL_DIRECTORY) {
-      end = i;
-      break;
-    }
-  }
-  if (end < 0) {
-    throw new Error('Not a ZIP file');
-  }
-  const count = view.getUint16(end + 10, true);
-  let position = view.getUint32(end + 16, true);
-  const entries: ZipEntry[] = [];
+  const start = Math.max(0, zip.length - MAX_TRAILER);
+  const info = directory(zip.subarray(start), start);
+  return entries(zip.subarray(info.offset, info.offset + info.length), info,
+    async (offset, length) => zip.subarray(offset, offset + length));
+}
+
+/** Read the directory once, then seek directly to each requested page. */
+export async function readZipRanges(size: number, read: ReadRange): Promise<ZipEntry[]> {
+  const start = Math.max(0, size - MAX_TRAILER);
+  const tail = await read(start, size - start);
+  const info = directory(tail, start);
+  const bytes = info.offset >= start
+    ? tail.subarray(info.offset - start, info.offset - start + info.length)
+    : await read(info.offset, info.length);
+  return entries(bytes, info, read);
+}
+
+function entries(bytes: Uint8Array, info: ReturnType<typeof directory>, read: ReadRange): ZipEntry[] {
+  const view = viewOf(bytes);
+  const files: ZipEntry[] = [];
   const decoder = new TextDecoder();
-  for (let i = 0; i < count; i++) {
-    if (view.getUint32(position, true) !== CENTRAL_HEADER) {
-      throw new Error('Damaged ZIP file');
-    }
+  let position = 0;
+  for (let i = 0; i < info.count; i++) {
+    if (view.getUint32(position, true) !== CENTRAL_HEADER) throw new Error('Damaged ZIP file');
+    const flags = view.getUint16(position + 8, true);
     const method = view.getUint16(position + 10, true);
     const compressedSize = view.getUint32(position + 20, true);
+    const size = view.getUint32(position + 24, true);
     const nameLength = view.getUint16(position + 28, true);
     const extraLength = view.getUint16(position + 30, true);
     const commentLength = view.getUint16(position + 32, true);
-    const localOffset = view.getUint32(position + 42, true);
-    const name = decoder.decode(zip.subarray(position + 46, position + 46 + nameLength));
+    const offset = view.getUint32(position + 42, true);
+    const name = decoder.decode(bytes.subarray(position + 46, position + 46 + nameLength));
     position += 46 + nameLength + extraLength + commentLength;
-    if (name.endsWith('/')) {
-      continue; // a folder
-    }
-    entries.push({
+    if (position > bytes.length) throw new Error('Truncated ZIP directory');
+    if (name.endsWith('/')) continue;
+    files.push({
       name,
       bytes: async () => {
-        if (view.getUint32(localOffset, true) !== LOCAL_HEADER) {
-          throw new Error('Damaged ZIP file');
-        }
-        const start = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
-        const data = zip.subarray(start, start + compressedSize);
-        if (method === STORED) {
-          return data;
-        }
-        if (method === DEFLATED) {
-          return inflate(data);
-        }
-        throw new Error(`Unsupported compression in ${name}`);
+        if ((flags & 1) || (method !== STORED && method !== DEFLATED)) throw new Error('Unsupported ZIP entry');
+        // One read for the header and payload in app-created archives. Other ZIP
+        // writers may include a different extra field in the local header.
+        const length = Math.min(info.offset - offset, 30 + nameLength + extraLength + compressedSize);
+        if (length < 30 + compressedSize) throw new Error('Truncated ZIP entry');
+        const block = await read(offset, length);
+        const local = viewOf(block);
+        if (local.getUint32(0, true) !== LOCAL_HEADER) throw new Error('Damaged ZIP file');
+        const start = 30 + local.getUint16(26, true) + local.getUint16(28, true);
+        if (offset + start + compressedSize > info.offset) throw new Error('Truncated ZIP entry');
+        const data = start + compressedSize <= block.length
+          ? block.subarray(start, start + compressedSize)
+          : await read(offset + start, compressedSize);
+        const result = method === STORED ? data : await inflate(data);
+        if (result.length !== size) throw new Error('Invalid ZIP entry size');
+        return result;
       },
     });
   }
-  return entries;
+  return files;
 }
 
 async function inflate(data: Uint8Array): Promise<Uint8Array> {

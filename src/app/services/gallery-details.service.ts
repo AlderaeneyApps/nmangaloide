@@ -18,6 +18,11 @@ export class GalleryDetailsService {
   private readonly saved = inject(SavedGalleriesService);
   private readonly cache = new Map<number, Promise<GalleryDetailResponse>>();
 
+  /** A restored database may contain different metadata for any gallery. */
+  clear(): void {
+    this.cache.clear();
+  }
+
   get(id: number): Promise<GalleryDetailResponse> {
     const cached = this.cache.get(id);
     if (cached) {
@@ -29,7 +34,10 @@ export class GalleryDetailsService {
     const request = this.fromDevice(id).then((saved) => saved ?? firstValueFrom(this.galleries.get(id)));
     this.cache.set(id, request);
     // Failed requests aren't cached, so retrying fetches again.
-    request.catch(() => this.cache.delete(id));
+    request.catch(() => {
+      // A slow request may already have been evicted and replaced.
+      if (this.cache.get(id) === request) this.cache.delete(id);
+    });
     while (this.cache.size > CACHE_SIZE) {
       this.cache.delete(this.cache.keys().next().value!);
     }

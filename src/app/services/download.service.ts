@@ -4,11 +4,12 @@ import { firstValueFrom } from 'rxjs';
 
 import { CdnService, GalleryDetailResponse } from '../api';
 import { NATIVE_DOWNLOADER, NativeDownloadState } from '../native/background-downloads';
-import { ZipWriter, comicInfoXml, readZip } from '../native/cbz';
-import { APP_FILES, DOWNLOAD_STORAGE, FolderEntry, PickedFolder, mimeTypeOf } from '../native/download-folder';
+import { MAX_TRAILER, ZipEntry, ZipWriter, comicInfoXml, readZip, readZipRanges } from '../native/cbz';
+import { APP_FILES, DOWNLOAD_STORAGE, FolderEntry, PickedFolder } from '../native/download-folder';
 import { APP_ACTIVE_LISTENER } from '../native/download-keep-alive';
 import { base64ToBytes, base64ToText, blobToDataUrl, bytesToBase64, stripDataUrl } from '../native/encoding';
 import { DatabaseService } from '../sql-services/database.service';
+import { ComicHandle, LocalComic, LocalPage } from './local-comic';
 import { DownloadFolderService } from './download-folder.service';
 import { SUMMARY_COLUMNS, SavedGalleriesService, SavedGallery } from './saved-galleries.service';
 
@@ -91,8 +92,7 @@ interface QueueRow {
  * by the gallery or Files apps), so an interrupted download resumes where it stopped.
  * When all pages are there they're packed into `<id>.cbz` in the download folder
  * (see DownloadFolderService): a ZIP with the pages (`001.webp`…), the gallery's
- * details (`gallery.json`) and `ComicInfo.xml`. Reading a download unpacks it into a
- * temporary folder (APP_FILES `reader`), removed when the reader closes.
+ * details (`gallery.json`) and `ComicInfo.xml`. Reading creates image URLs on demand.
  *
  * The CBZ files can be copied to another phone: on start (and when a folder is chosen
  * or a backup imported) the folder is scanned, so CBZ files found there show as
@@ -146,10 +146,8 @@ export class DownloadService {
   init(): Promise<void> {
     this.initializing ??= (async () => {
       this.followNative();
-      // Pages left unpacked if the app was closed while reading (unless they're already in use again).
-      if (this.unpacked.size === 0) {
-        await this.files.remove('reader').catch(() => undefined);
-      }
+      // Clean up temporary files left by older versions.
+      await this.files.remove('reader').catch(() => undefined);
       await this.folders.load();
       await this.restoreQueue();
       await this.sync().catch(() => undefined);
@@ -200,6 +198,7 @@ export class DownloadService {
   async chooseFolder(): Promise<PickedFolder> {
     await this.init().catch(() => undefined);
     const folder = await this.folders.pick();
+    this.comics.clear();
     await this.sync().catch(() => undefined);
     this.kick();
     return folder;
@@ -226,6 +225,7 @@ export class DownloadService {
   /** Stops a download (if running) and deletes its files. The gallery stays saved if it's a favorite. */
   async remove(id: number): Promise<void> {
     this.cancelled.add(id);
+    this.details.delete(id);
     this.removals.set(id, (this.removals.get(id) ?? 0) + 1);
     this._jobs.update((jobs) => jobs.filter((job) => job.id !== id));
     this._downloaded.update((rows) => rows.filter((row) => row.id !== id));
@@ -234,84 +234,94 @@ export class DownloadService {
     await this.forget(id);
   }
 
-  /** Galleries whose pages are unpacked for reading, with how many pages (detail, reader) use them. */
-  private readonly unpacked = new Map<number, { users: number; pages: Promise<Map<number, string>> }>();
+  private readonly comics = new Map<number, { users: number; ready: Promise<LocalComic | null> }>();
 
-  /**
-   * Unpacks a downloaded gallery's CBZ into a temporary folder and returns image URLs
-   * by page number (empty if it isn't downloaded). The pages are shared: while they're
-   * in use, asking again returns the same files at once. Each call must be matched by a
-   * releasePages() call; the files are deleted once nothing uses them.
-   */
-  getPages(id: number): Promise<Map<number, string>> {
-    const held = this.unpacked.get(id);
-    if (held) {
-      held.users++;
-      return held.pages;
+  /** Each view owns a handle. A late release can never dispose a newer download. */
+  openComic(id: number, entry?: FolderEntry): ComicHandle {
+    let current = this.comics.get(id);
+    if (!current) {
+      current = { users: 0, ready: this.readComic(id, entry).catch(() => null) };
+      this.comics.set(id, current);
+      const pending = current;
+      void pending.ready.then((comic) => {
+        if (!comic && this.comics.get(id) === pending) this.comics.delete(id);
+      });
     }
-    const entry = { users: 1, pages: this.unpack(id) };
-    this.unpacked.set(id, entry);
-    entry.pages.catch(() => {
-      if (this.unpacked.get(id) === entry) {
-        this.unpacked.delete(id);
-      }
-    });
-    return entry.pages;
+    const held = current;
+    held.users++;
+    let released = false;
+    return {
+      id,
+      ready: held.ready,
+      release: () => {
+        if (released) return;
+        released = true;
+        if (--held.users) return;
+        if (this.comics.get(id) === held) this.comics.delete(id);
+        void held.ready.then((comic) => comic?.pages.forEach((page) => page.dispose()));
+      },
+    };
   }
 
-  /** Stops using a gallery's unpacked pages; deletes them when nothing else uses them. */
-  async releasePages(id: number): Promise<void> {
-    const held = this.unpacked.get(id);
-    if (held) {
-      held.users--;
-      if (held.users > 0) {
-        return;
-      }
-      this.unpacked.delete(id);
-      await held.pages.catch(() => undefined);
-      if (this.unpacked.has(id)) {
-        // Asked for again while it was still unpacking.
-        return;
-      }
-    }
-    await this.files.remove('reader', String(id)).catch(() => undefined);
+  private async findComic(id: number): Promise<FolderEntry | undefined> {
+    const entries = await this.storage.list(this.folders.root(), []);
+    return entries.find((file) => file.type === 'file' && Number(CBZ_FILE.exec(file.name)?.[1]) === id);
   }
 
   async shareCbz(id: number): Promise<void> {
     if (!this.downloadedIds().has(id) || !this.folders.ready()) {
       throw new Error('Download unavailable');
     }
-    await this.storage.shareCbz(this.folders.root(), cbzName(id));
+    const entry = await this.findComic(id);
+    if (!entry) throw new Error('Download unavailable');
+    await this.storage.shareCbz(this.folders.root(), entry.name);
   }
 
-  private async unpack(id: number): Promise<Map<number, string>> {
-    // Starting up clears the temporary folder; don't let it remove these pages.
-    await this.initializing?.catch(() => undefined);
-    await this.folders.load();
-    const pages = new Map<number, string>();
-    if (!this.folders.ready()) {
-      return pages;
-    }
-    const root = this.folders.root();
-    const entry = (await this.storage.list(root, [])).find((file) => file.type === 'file' && file.name === cbzName(id));
-    if (!entry) {
-      return pages;
-    }
-    const dir = String(id);
-    // Pages left over from earlier galleries go too, unless another page still uses them.
-    if ([...this.unpacked.keys()].every((other) => other === id)) {
-      await this.files.remove('reader');
-    } else {
-      await this.files.remove('reader', dir).catch(() => undefined);
-    }
-    for (const file of readZip(await this.storage.readBytes(root, [], entry))) {
-      const name = file.name.slice(file.name.lastIndexOf('/') + 1);
-      const number = pageNumberOf(name);
-      if (number !== null && !pages.has(number)) {
-        pages.set(number, await this.files.write('reader', dir, name, bytesToBase64(await file.bytes())));
+  private async indexComic(root: string | null, entry: FolderEntry): Promise<ZipEntry[]> {
+    let full: Promise<Uint8Array> | undefined;
+    const readAll = () => full ??= this.storage.readBytes(root, [], entry);
+    const { fileSize, readRange } = this.storage;
+    if (fileSize && readRange) {
+      try {
+        const size = await fileSize(entry);
+        if (size > MAX_TRAILER) {
+          return await readZipRanges(size, async (offset, length) => {
+            if (!full) {
+              try {
+                const bytes = await readRange(entry, offset, length);
+                if (bytes.length === length) return bytes;
+              } catch {
+                // Storage providers can refuse seeks even after the index was read.
+              }
+            }
+            return (await readAll()).subarray(offset, offset + length);
+          });
+        }
+      } catch {
+        // Missing size or unreliable offsets: retry using the complete local file.
       }
     }
-    return pages;
+    return readZip(await readAll());
+  }
+
+  private async readComic(id: number, entry?: FolderEntry): Promise<LocalComic | null> {
+    await this.folders.load();
+    if (!this.folders.ready()) return null;
+    const root = this.folders.root();
+    entry ??= await this.findComic(id);
+    if (!entry) return null;
+    const files = await this.indexComic(root, entry);
+    const pages = new Map<number, LocalPage>();
+    const fallback = () => void this.cdn.load().catch(() => undefined);
+    for (const file of files) {
+      const number = pageNumberOf(file.name.split('/').pop()!);
+      if (number !== null && !pages.has(number)) pages.set(number, new LocalPage(file, fallback));
+    }
+    const metadata = files.find((file) => file.name === DETAILS_FILE);
+    const details = metadata
+      ? await metadata.bytes().then((bytes) => parseDetails(new TextDecoder().decode(bytes), id)).catch(() => null)
+      : null;
+    return { pages, details };
   }
 
   /**
@@ -324,6 +334,8 @@ export class DownloadService {
       this.removals.set(job.id, (this.removals.get(job.id) ?? 0) + 1);
       await this.native?.cancel(job.id).catch(() => undefined);
     }
+    this.details.clear();
+    this.comics.clear();
     this._jobs.set([]);
     this._downloaded.set([]);
     await this.db.run(
@@ -378,7 +390,7 @@ export class DownloadService {
     const known = new Set([...this.downloadedIds(), ...this.activeIds()]);
     for (const [id, entry] of cbzFiles) {
       if (!known.has(id)) {
-        await this.adopt(root, id, entry).catch(() => undefined);
+        await this.adopt(id, entry).catch(() => undefined);
       }
     }
     this.loadingDownloaded = null;
@@ -386,25 +398,18 @@ export class DownloadService {
   }
 
   /** Adds a CBZ file found in the folder, reading the details from its gallery.json. */
-  private async adopt(root: string | null, id: number, entry: FolderEntry): Promise<void> {
-    const files = readZip(await this.storage.readBytes(root, [], entry));
-    let gallery = await this.saved.getDetails(id);
-    if (!gallery?.pages) {
-      // Not saved on this phone: the details come from the file (and the cover from the CDN, if online).
-      const detailsFile = files.find((file) => file.name === DETAILS_FILE);
-      gallery = detailsFile ? parseDetails(new TextDecoder().decode(await detailsFile.bytes()), id) : null;
-      if (!gallery) {
-        return;
-      }
-      if (!(await this.saved.saveGallery(gallery))) {
-        // Offline: the first page stands in for the cover.
-        const first = files
-          .filter((file) => pageNumberOf(file.name) !== null)
-          .sort((a, b) => pageNumberOf(a.name)! - pageNumberOf(b.name)!)[0];
-        if (first) {
-          const cover = `data:${mimeTypeOf(first.name)};base64,${bytesToBase64(await first.bytes())}`;
-          await this.db.run('UPDATE saved_galleries SET cover_base64 = ? WHERE id = ? AND cover_base64 IS NULL', [cover, id]);
-        }
+  private async adopt(id: number, entry: FolderEntry): Promise<void> {
+    const saved = await this.saved.getDetails(id);
+    if (!saved?.pages) {
+      const handle = this.openComic(id, entry);
+      try {
+        const comic = await handle.ready;
+        if (!comic?.details) return;
+        const first = comic.pages.get(Math.min(...comic.pages.keys()));
+        const cover = await first?.cover();
+        await this.saved.saveGallery(comic.details, cover ?? null);
+      } finally {
+        handle.release();
       }
     }
     await this.markDownloaded(id);
@@ -592,12 +597,15 @@ export class DownloadService {
   }
 
   private async enqueueNative(id: number): Promise<void> {
+    const removal = this.removals.get(id);
+    const stopped = () => this.cancelled.has(id) || this.removals.get(id) !== removal;
     try {
       const gallery = this.details.get(id) ?? (await this.saved.getDetails(id));
       if (!gallery) {
         throw new Error(`No saved details for gallery ${id}`);
       }
       await this.cdn.load();
+      if (stopped()) return;
       const sorted = [...gallery.pages].sort((a, b) => a.number - b.number);
       const pages = sorted.map((page) => {
         const url = this.cdn.imageUrl(page.path);
@@ -616,13 +624,13 @@ export class DownloadService {
         delayMs: this.pageDelay,
         pages,
       });
-      await this.onNativeProgress(state);
+      if (!stopped()) await this.onNativeProgress(state);
     } catch (error) {
       if ((error as { code?: string } | null)?.code === 'NOT_ALLOWED') {
         // Queued natively, but the service couldn't start now: tried again when the app is opened.
         return;
       }
-      if (!this.cancelled.has(id)) {
+      if (!stopped()) {
         await this.fail(id);
       }
     }
@@ -787,11 +795,11 @@ export class DownloadService {
 
   private async deleteFiles(id: number): Promise<void> {
     await this.files.remove('staging', String(id)).catch(() => undefined);
-    this.unpacked.delete(id);
-    await this.files.remove('reader', String(id)).catch(() => undefined);
+    this.comics.delete(id);
     if (this.folders.ready()) {
       const root = this.folders.root();
-      await this.storage.remove(root, [cbzName(id)]).catch(() => undefined);
+      const entry = await this.findComic(id).catch(() => undefined);
+      await this.storage.remove(root, [entry?.name ?? cbzName(id)]).catch(() => undefined);
       await this.storage.remove(root, [partName(id)]).catch(() => undefined);
     }
   }
@@ -808,7 +816,7 @@ function titleOf(gallery: GalleryDetailResponse): string {
 function parseDetails(json: string, id: number): GalleryDetailResponse | null {
   try {
     const details = JSON.parse(json) as GalleryDetailResponse;
-    return details && details.id === id && Array.isArray(details.pages) ? details : null;
+    return details?.id === id && details.title && details.cover && Array.isArray(details.tags) && Array.isArray(details.pages) ? details : null;
   } catch {
     return null;
   }

@@ -43,6 +43,7 @@ import { BACK_PARAM, SEARCH_PARAM, parseSingleFilter } from '../../navigation';
 import { GallerySortService } from '../../services/gallery-sort.service';
 import { HARDWARE_BACK_PRIORITY } from '../../services/hardware-back.service';
 import { TagPreferencesService } from '../../services/tag-preferences.service';
+import { unseenItems } from '../../pagination';
 import { MenuButtonComponent } from '../../components/menu-button/menu-button.component';
 
 const PER_PAGE = 25;
@@ -90,6 +91,7 @@ export class HomePage {
   private readonly tagPreferences = inject(TagPreferencesService);
   private readonly gallerySort = inject(GallerySortService);
 
+  protected readonly sortAnchor = signal<Event | null>(null);
   protected readonly sortOptions: readonly GallerySort[] = [
     'date',
     'popular-today',
@@ -140,6 +142,7 @@ export class HomePage {
     return { [BACK_PARAM]: url };
   });
 
+  private readonly seen = new Set<number>();
   private page = 0;
   /** A next page is being loaded (see loadMore). */
   private loadingMore = false;
@@ -239,6 +242,7 @@ export class HomePage {
   /** Loads (or reloads) the first page: the search results, or the newest galleries. */
   async loadFirstPage(): Promise<void> {
     const generation = ++this.generation;
+    this.seen.clear();
     this.page = 0;
     this.loadingMore = false;
     this.hasMore.set(false);
@@ -257,14 +261,14 @@ export class HomePage {
     this.usingSavedTags.set(!this.query() && !!query);
     this.loadedQuery = query;
     try {
-      // The CDN servers are needed to build thumbnail URLs; a failure there
-      // shouldn't hide the list, so it's loaded alongside and ignored on error.
-      const [response] = await Promise.all([this.fetchPage(query, 1), this.cdn.load().catch(() => undefined)]);
+      // Cards react to CDN configuration as soon as it arrives.
+      void this.cdn.load().catch(() => undefined);
+      const response = await this.fetchPage(query, 1);
       if (generation !== this.generation) {
         return;
       }
       this.apply(response, 1);
-      this.galleries.set(response.result);
+      this.galleries.set(unseenItems(response.result, this.seen));
     } catch {
       if (generation === this.generation) {
         this.galleries.set([]);
@@ -286,7 +290,7 @@ export class HomePage {
   protected async loadMore(event: InfiniteScrollCustomEvent): Promise<void> {
     // The first page is still loading (the list was just emptied, which can
     // scroll to the bottom), or another page is already on its way.
-    if (this.loading() || this.loadingMore) {
+    if (!this.hasMore() || this.loading() || this.loadingMore) {
       await event.target.complete();
       return;
     }
@@ -303,8 +307,7 @@ export class HomePage {
           return;
         }
         this.apply(response, page);
-        const shown = new Set(this.galleries().map((gallery) => gallery.id));
-        const fresh = response.result.filter((gallery) => !shown.has(gallery.id));
+        const fresh = unseenItems(response.result, this.seen);
         if (fresh.length > 0) {
           this.galleries.update((current) => [...current, ...fresh]);
           return;

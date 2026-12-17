@@ -134,7 +134,7 @@ export class TagPreferencesService {
   }
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.writes.then(work);
+    const result = this.writes.then(() => this.load()).then(work);
     this.writes = result.catch(() => undefined);
     return result;
   }

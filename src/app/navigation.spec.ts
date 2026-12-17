@@ -56,6 +56,11 @@ describe('backUrlFor', () => {
     expect(backUrlFor('/gallery/42/read?from=%2F%2Fevil.example')).toBe('/gallery/42');
   });
 
+  it('rejects ambiguous normalized return paths', () => {
+    expect(backUrlFor('/gallery/42?from=%2F%09%2Fexample.org')).toBe('/');
+    expect(backUrlFor('/gallery/42?from=%2F..%2F%2Fexample.org')).toBe('/');
+  });
+
   it('has nowhere to go from the welcome pages (Android closes the app)', () => {
     expect(backUrlFor('/welcome')).toBeNull();
   });

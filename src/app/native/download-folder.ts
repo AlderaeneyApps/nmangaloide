@@ -73,6 +73,9 @@ export interface DownloadStorage {
   read(root: string | null, path: string[], name: string): Promise<string>;
   /** A (possibly large) file's contents, without going through base64 where possible. */
   readBytes(root: string | null, path: string[], entry: FolderEntry): Promise<Uint8Array>;
+  /** Native seekable files only. Some document providers support sequential reads only. */
+  fileSize?(entry: FolderEntry): Promise<number>;
+  readRange?(entry: FolderEntry, offset: number, length: number): Promise<Uint8Array>;
   /** Deletes a file, or a folder with its contents (no error if it's not there). */
   remove(root: string | null, path: string[]): Promise<void>;
 }
@@ -96,6 +99,11 @@ export function pickedFolderStorage(plugin: DownloadFolderPlugin = DownloadFolde
   };
   return {
     kind: 'picked',
+    fileSize: async (entry) => (await Filesystem.stat({ path: entry.uri })).size,
+    readRange: async (entry, offset, length) => {
+      const { data } = await Filesystem.readFile({ path: entry.uri, offset, length });
+      return typeof data === 'string' ? base64ToBytes(data) : new Uint8Array(await data.arrayBuffer());
+    },
     pick: () => plugin.pick(),
     hasAccess: async (root) => (await plugin.hasAccess({ uri: root })).granted,
     list: async (root, path) => (await plugin.list({ uri: need(root), path })).entries,
@@ -134,6 +142,14 @@ export function appFolderStorage(kind: 'files-app' | 'browser'): DownloadStorage
   };
   return {
     kind,
+    fileSize: kind === 'files-app' ? async (entry) => (await Filesystem.stat({ path: entry.uri })).size : undefined,
+    readRange: kind === 'files-app' ? async (entry, offset, length) => {
+      const response = await fetch(Capacitor.convertFileSrc(entry.uri), {
+        headers: { Range: `bytes=${offset}-${offset + length - 1}` },
+      });
+      if (response.status !== 206) throw new Error('Partial reads unavailable');
+      return new Uint8Array(await response.arrayBuffer());
+    } : undefined,
     pick: () => Promise.reject(new Error('Downloads are kept in the app folder')),
     hasAccess: async () => true,
     list: async (_root, path) => {
@@ -204,7 +220,7 @@ export const DOWNLOAD_STORAGE = new InjectionToken<DownloadStorage>('DOWNLOAD_ST
 /**
  * The app's private files, never seen by the user, the gallery/Photos apps or the Files app:
  * - `staging`: pages of downloads in progress (kept across restarts, until the CBZ is written);
- * - `reader`: pages unpacked from a CBZ while it's being read (temporary).
+ * - `reader`: legacy temporary pages removed on startup.
  * `dir` is a folder name inside the area (the gallery id).
  */
 export type AppFilesArea = 'staging' | 'reader';

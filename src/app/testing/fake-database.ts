@@ -36,6 +36,10 @@ export class FakeDatabase {
       .map(({ updated_at: _updatedAt, ...row }) => row) as T[];
   }
 
+  async runBatch(statement: string, rows: unknown[][]): Promise<void> {
+    for (const values of rows) await this.run(statement, values);
+  }
+
   async run(statement: string, values: unknown[] = []): Promise<void> {
     this.maybeFail(statement);
     this.runs.push({ statement, values });

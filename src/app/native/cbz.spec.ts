@@ -1,5 +1,5 @@
 import { GalleryDetailResponse, TagResponse } from '../api';
-import { ZipWriter, comicInfoXml, concat, crc32, readZip } from './cbz';
+import { ZipWriter, comicInfoXml, concat, crc32, readZip, readZipRanges } from './cbz';
 
 const text = (value: string) => new TextEncoder().encode(value);
 
@@ -22,6 +22,38 @@ describe('CBZ files', () => {
     expect([...file.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
     expect(new DataView(file.buffer).getUint16(6, true)).toBe(0x0800);
     expect(new DataView(file.buffer).getUint16(8, true)).toBe(0);
+  });
+
+  it('seeks to page 50 without reading the preceding pages', async () => {
+    const zip = new ZipWriter();
+    const data = new Uint8Array(128 * 1024);
+    const file = concat([...Array.from({ length: 100 }, (_, i) => zip.add(`${i + 1}.jpg`, data)), zip.finish()]);
+    const reads: number[] = [];
+    const pages = await readZipRanges(file.length, async (offset, length) => {
+      reads.push(length);
+      return file.subarray(offset, offset + length);
+    });
+    expect(pages).toHaveLength(100);
+    expect(reads).toEqual([65557]);
+    expect((await pages[49].bytes()).length).toBe(data.length);
+    expect(reads).toEqual([65557, 30 + '50.jpg'.length + data.length]);
+  });
+
+  it('handles a directory larger than the ZIP trailer', async () => {
+    const zip = new ZipWriter();
+    const file = concat([...Array.from({ length: 1500 }, (_, i) => zip.add(`${i}.png`, text('x'))), zip.finish()]);
+    const pages = await readZipRanges(file.length, async (offset, length) => file.subarray(offset, offset + length));
+    expect(pages[1499].name).toBe('1499.png');
+    expect(new TextDecoder().decode(await pages[1499].bytes())).toBe('x');
+  });
+
+  it('isolates a damaged entry from the other pages', async () => {
+    const zip = new ZipWriter();
+    const file = concat([zip.add('1.jpg', text('bad')), zip.add('2.jpg', text('ok')), zip.finish()]);
+    file[0] = 0;
+    const pages = readZip(file);
+    await expect(pages[0].bytes()).rejects.toThrow('Damaged ZIP');
+    expect(new TextDecoder().decode(await pages[1].bytes())).toBe('ok');
   });
 
   it('reads compressed (deflated) entries, as made by other apps', async () => {

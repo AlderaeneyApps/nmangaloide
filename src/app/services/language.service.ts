@@ -77,9 +77,7 @@ export class LanguageService {
   readonly current = this._current.asReadonly();
 
   /** The selectable languages, in the order they are configured. */
-  get options(): LanguageOption[] {
-    return this.availableLangs().map((code) => ({ code, name: LANGUAGE_NAMES[code] ?? code }));
-  }
+  readonly options: LanguageOption[] = this.availableLangs().map((code) => ({ code, name: LANGUAGE_NAMES[code] ?? code }));
 
   /**
    * Applies the saved language, or detects one from the device and saves it: the

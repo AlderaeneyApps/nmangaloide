@@ -27,11 +27,12 @@ describe('DatabaseService', () => {
     isJsonValid: ReturnType<typeof vi.fn>;
     importFromJson: ReturnType<typeof vi.fn>;
   };
-  let db: { query: ReturnType<typeof vi.fn>; run: ReturnType<typeof vi.fn>; exportToJson: ReturnType<typeof vi.fn> };
+  let db: { executeSet: ReturnType<typeof vi.fn>; query: ReturnType<typeof vi.fn>; run: ReturnType<typeof vi.fn>; exportToJson: ReturnType<typeof vi.fn> };
   let service: DatabaseService;
 
   beforeEach(() => {
     db = {
+      executeSet: vi.fn().mockResolvedValue({}),
       query: vi.fn().mockResolvedValue({ values: [{ id: 1 }] }),
       run: vi.fn().mockResolvedValue({}),
       exportToJson: vi.fn().mockResolvedValue({ export: BACKUP }),
@@ -66,6 +67,12 @@ describe('DatabaseService', () => {
     await expect(rows).resolves.toEqual([{ id: 1 }]);
   });
 
+  it('persists the web database once when opened', async () => {
+    sqlite.platform = 'web';
+    await service.open();
+    expect(sqlite.saveToStore).toHaveBeenCalledTimes(1);
+  });
+
   it('saves to the browser store after writes on the web only', async () => {
     await service.open();
     await service.run('DELETE FROM x');
@@ -74,6 +81,18 @@ describe('DatabaseService', () => {
     sqlite.platform = 'web';
     await service.run('DELETE FROM x');
     expect(sqlite.saveToStore).toHaveBeenCalledWith(DB_NMANGALOIDE);
+  });
+
+  it('commits a batch once and skips empty migrations', async () => {
+    await service.open();
+    sqlite.platform = 'web';
+    await service.runBatch('UPDATE x SET y = ?', []);
+    await service.runBatch('UPDATE x SET y = ?', [[1], [2]]);
+    expect(db.executeSet).toHaveBeenCalledExactlyOnceWith([
+      { statement: 'UPDATE x SET y = ?', values: [1] },
+      { statement: 'UPDATE x SET y = ?', values: [2] },
+    ], true);
+    expect(sqlite.saveToStore).toHaveBeenCalledTimes(1);
   });
 
   it('rejects queries when opening fails', async () => {
@@ -115,6 +134,25 @@ describe('DatabaseService', () => {
       expect(imported.tables).toEqual(BACKUP.tables);
       expect(sqlite.openDatabase).toHaveBeenCalledTimes(2);
       expect(await service.connection()).toBe(reopened);
+    });
+
+    it('waits for an active export before replacing the database', async () => {
+      let finish!: () => void;
+      db.exportToJson.mockReturnValueOnce(new Promise((resolve) => finish = () => resolve({ export: BACKUP })));
+      const exporting = service.exportJson();
+      const importing = service.importJson(JSON.stringify(BACKUP));
+      await new Promise(resolve => setTimeout(resolve));
+      expect(sqlite.closeConnection).not.toHaveBeenCalled();
+      finish();
+      await Promise.all([exporting, importing]);
+      expect(sqlite.closeConnection).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects partial, unrelated and incomplete backups before overwriting', async () => {
+      for (const change of [{ mode: 'partial' }, { version: 0 }, { tables: [] }, { version: 8 }, { tables: [{ name: 'other' }] }]) {
+        await expect(service.importJson(JSON.stringify({ ...BACKUP, ...change }))).rejects.toBeInstanceOf(InvalidBackupError);
+      }
+      expect(sqlite.closeConnection).not.toHaveBeenCalled();
     });
 
     it('lets statements already running finish before closing the database', async () => {
