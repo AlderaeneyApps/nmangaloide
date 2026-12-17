@@ -56,6 +56,13 @@ export class FakeDownloadStorage implements DownloadStorage {
     this.files.set(this.key(root, [...path, name]), { data, mimeType });
   }
 
+  readonly shared: string[] = [];
+
+  async shareCbz(root: string | null, name: string): Promise<void> {
+    await this.read(root, [], name);
+    this.shared.push(this.key(root, [name]));
+  }
+
   async read(root: string | null, path: string[], name: string): Promise<string> {
     const file = this.files.get(this.key(root, [...path, name]));
     if (!file) {

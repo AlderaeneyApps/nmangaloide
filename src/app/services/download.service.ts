@@ -277,6 +277,13 @@ export class DownloadService {
     await this.files.remove('reader', String(id)).catch(() => undefined);
   }
 
+  async shareCbz(id: number): Promise<void> {
+    if (!this.downloadedIds().has(id) || !this.folders.ready()) {
+      throw new Error('Download unavailable');
+    }
+    await this.storage.shareCbz(this.folders.root(), cbzName(id));
+  }
+
   private async unpack(id: number): Promise<Map<number, string>> {
     // Starting up clears the temporary folder; don't let it remove these pages.
     await this.initializing?.catch(() => undefined);

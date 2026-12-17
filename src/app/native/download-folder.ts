@@ -1,6 +1,7 @@
 import { InjectionToken } from '@angular/core';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { Preferences } from '@capacitor/preferences';
 
 import { base64ToBytes, blobToDataUrl, stripDataUrl } from './encoding';
@@ -34,6 +35,7 @@ export interface DownloadFolderPlugin {
   writeFile(options: { uri: string; path: string[]; name: string; data: string; mimeType: string }): Promise<{ uri: string }>;
   appendFile(options: { uri: string; path: string[]; name: string; data: string }): Promise<void>;
   rename(options: { uri: string; path: string[]; from: string; to: string }): Promise<{ uri: string }>;
+  shareCbz(options: { uri: string; name: string }): Promise<void>;
   readFile(options: { uri: string; path: string[]; name: string }): Promise<{ data: string }>;
   remove(options: { uri: string; path: string[] }): Promise<void>;
 }
@@ -66,6 +68,7 @@ export interface DownloadStorage {
   append(root: string | null, path: string[], name: string, base64: string): Promise<void>;
   /** Renames a file, replacing any file already called `to`. */
   rename(root: string | null, path: string[], from: string, to: string): Promise<void>;
+  shareCbz(root: string | null, name: string): Promise<void>;
   /** A small file's contents as base64. */
   read(root: string | null, path: string[], name: string): Promise<string>;
   /** A (possibly large) file's contents, without going through base64 where possible. */
@@ -103,6 +106,7 @@ export function pickedFolderStorage(plugin: DownloadFolderPlugin = DownloadFolde
     rename: async (root, path, from, to) => {
       await plugin.rename({ uri: need(root), path, from, to });
     },
+    shareCbz: (root, name) => plugin.shareCbz({ uri: need(root), name }),
     read: async (root, path, name) => (await plugin.readFile({ uri: need(root), path, name })).data,
     readBytes: async (root, path, entry) => {
       try {
@@ -147,6 +151,25 @@ export function appFolderStorage(kind: 'files-app' | 'browser'): DownloadStorage
     rename: async (_root, path, from, to) => {
       await Filesystem.deleteFile({ path: pathOf(path, to), directory }).catch(() => undefined);
       await Filesystem.rename({ from: pathOf(path, from), to: pathOf(path, to), directory, toDirectory: directory });
+    },
+    shareCbz: async (_root, name) => {
+      if (kind === 'files-app') {
+        const { uri } = await Filesystem.stat({ path: pathOf([], name), directory });
+        await Share.share({ files: [uri] });
+        return;
+      }
+      const { data } = await Filesystem.readFile({ path: pathOf([], name), directory });
+      const bytes = typeof data === 'string' ? base64ToBytes(data).buffer as ArrayBuffer : data;
+      const file = new File([bytes], name, { type: 'application/vnd.comicbook+zip' });
+      if (navigator.canShare?.({ files: [file] })) {
+        return navigator.share({ files: [file] });
+      }
+      // Many browsers exclude CBZ from the file types allowed by Web Share.
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     },
     read: (_root, path, name) => read(path, name),
     readBytes: async (_root, path, entry) =>

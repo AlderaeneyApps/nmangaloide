@@ -158,6 +158,8 @@
     "FAVORITE_ERROR": "無法更新你的收藏。",
     "DOWNLOAD": "下載",
     "DOWNLOAD_STARTED": "已開始下載。可在「下載中」查看進度。",
+    "SHARE_CBZ": "分享 CBZ 檔案",
+    "SHARE_CBZ_ERROR": "無法分享 CBZ 檔案。",
     "DOWNLOAD_ERROR": "無法開始下載。",
     "DOWNLOADING": "下載中：查看進度",
     "DOWNLOAD_FAILED": "下載失敗：重試",

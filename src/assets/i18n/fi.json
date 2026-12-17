@@ -158,6 +158,8 @@
     "FAVORITE_ERROR": "Suosikkeja ei voitu päivittää.",
     "DOWNLOAD": "Lataa",
     "DOWNLOAD_STARTED": "Lataus aloitettu. Seuraa sitä Lataukset-sivulla.",
+    "SHARE_CBZ": "Jaa CBZ-tiedosto",
+    "SHARE_CBZ_ERROR": "CBZ-tiedoston jakaminen epäonnistui.",
     "DOWNLOAD_ERROR": "Latausta ei voitu aloittaa.",
     "DOWNLOADING": "Ladataan: näytä edistyminen",
     "DOWNLOAD_FAILED": "Lataus epäonnistui: yritä uudelleen",

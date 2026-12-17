@@ -158,6 +158,8 @@
     "FAVORITE_ERROR": "Det gick inte att uppdatera dina favoriter.",
     "DOWNLOAD": "Ladda ned",
     "DOWNLOAD_STARTED": "Nedladdningen har startat. Följ den under Laddar ned.",
+    "SHARE_CBZ": "Dela CBZ-fil",
+    "SHARE_CBZ_ERROR": "Det gick inte att dela CBZ-filen.",
     "DOWNLOAD_ERROR": "Det gick inte att starta nedladdningen.",
     "DOWNLOADING": "Laddar ned: visa förlopp",
     "DOWNLOAD_FAILED": "Nedladdningen misslyckades: försök igen",

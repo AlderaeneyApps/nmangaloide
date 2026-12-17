@@ -158,6 +158,8 @@
     "FAVORITE_ERROR": "お気に入りを更新できませんでした。",
     "DOWNLOAD": "ダウンロード",
     "DOWNLOAD_STARTED": "ダウンロードを開始しました。進行状況は「ダウンロード中」で確認できます。",
+    "SHARE_CBZ": "CBZファイルを共有",
+    "SHARE_CBZ_ERROR": "CBZファイルを共有できませんでした。",
     "DOWNLOAD_ERROR": "ダウンロードを開始できませんでした。",
     "DOWNLOADING": "ダウンロード中：進行状況を見る",
     "DOWNLOAD_FAILED": "ダウンロード失敗：再試行",

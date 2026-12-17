@@ -158,6 +158,8 @@
     "FAVORITE_ERROR": "Kunne ikke opdatere dine favoritter.",
     "DOWNLOAD": "Download",
     "DOWNLOAD_STARTED": "Download startet. Følg den under Downloader.",
+    "SHARE_CBZ": "Del CBZ-fil",
+    "SHARE_CBZ_ERROR": "Kunne ikke dele CBZ-filen.",
     "DOWNLOAD_ERROR": "Kunne ikke starte downloaden.",
     "DOWNLOADING": "Downloader: se fremskridt",
     "DOWNLOAD_FAILED": "Download mislykkedes: prøv igen",

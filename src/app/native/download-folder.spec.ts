@@ -18,6 +18,7 @@ describe('download folder helpers', () => {
       writeFile: vi.fn().mockResolvedValue({ uri: 'content://doc/1' }),
       appendFile: vi.fn().mockResolvedValue(undefined),
       rename: vi.fn().mockResolvedValue({ uri: 'content://doc/2' }),
+      shareCbz: vi.fn().mockResolvedValue(undefined),
       readFile: vi.fn().mockResolvedValue({ data: 'QUJD' }),
       remove: vi.fn().mockResolvedValue(undefined),
     };
@@ -34,6 +35,8 @@ describe('download folder helpers', () => {
     expect(plugin.appendFile).toHaveBeenCalledWith({ uri: 'content://tree', path: [], name: '42.cbz.part', data: 'QUJD' });
     await storage.rename('content://tree', [], '42.cbz.part', '42.cbz');
     expect(plugin.rename).toHaveBeenCalledWith({ uri: 'content://tree', path: [], from: '42.cbz.part', to: '42.cbz' });
+    await storage.shareCbz('content://tree', '42.cbz');
+    expect(plugin.shareCbz).toHaveBeenCalledWith({ uri: 'content://tree', name: '42.cbz' });
     // Large files are read through the web view's server; if that fails, through the plugin.
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
     const bytes = await storage.readBytes('content://tree', [], { name: '42.cbz', type: 'file', uri: 'content://doc/2' });

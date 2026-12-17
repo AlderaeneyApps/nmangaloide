@@ -241,6 +241,42 @@ public class DownloadFolderPlugin extends Plugin {
 
     /** A file's contents as base64. */
     @PluginMethod
+    public void shareCbz(PluginCall call) {
+        Uri tree = treeUri(call);
+        if (tree == null) {
+            return;
+        }
+        String name = call.getString("name", "");
+        if (!name.matches("[0-9]+\\.cbz")) {
+            call.reject("Invalid CBZ name", "INVALID");
+            return;
+        }
+        try {
+            Child file = child(tree, DocumentsContract.getTreeDocumentId(tree), name);
+            if (file == null || file.directory) {
+                call.reject("No such file", "NOT_FOUND");
+                return;
+            }
+            // Grant the receiver read access to this document only, without copying the archive.
+            Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, file.id);
+            Intent send = new Intent(Intent.ACTION_SEND)
+                .setType("application/vnd.comicbook+zip")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(call, Intent.createChooser(send, null), "onCbzShared");
+        } catch (RuntimeException e) {
+            call.reject("Could not share CBZ", "SHARE_FAILED", e);
+        }
+    }
+
+    @ActivityCallback
+    private void onCbzShared(PluginCall call, ActivityResult result) {
+        if (call != null) {
+            call.resolve();
+        }
+    }
+
+    @PluginMethod
     public void readFile(PluginCall call) {
         Uri tree = treeUri(call);
         List<String> path = path(call);

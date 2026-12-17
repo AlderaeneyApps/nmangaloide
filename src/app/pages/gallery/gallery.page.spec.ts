@@ -373,6 +373,7 @@ describe('GalleryPage', () => {
       expect(db.saved.get(42)!['cover_base64']).toContain('data:image/webp;base64,');
       expect(toastCreate).toHaveBeenCalledWith(expect.objectContaining({ message: 'Download started. Follow it in Downloading.', color: 'success' }));
       expect(button().dataset['state']).toBe('active');
+      expect(el().querySelector('[data-action="share"]')).toBeNull();
       expect((el().querySelector('[data-action="favorite"]') as HTMLElement).dataset['state']).toBe('off');
 
       button().click();
@@ -384,6 +385,12 @@ describe('GalleryPage', () => {
       expect(button().dataset['state']).toBe('downloaded');
       expect(icon()).toBe('checkmark-circle');
       expect([...storage.files.keys()]).toEqual([`${TEST_FOLDER.uri}/42.cbz`]);
+      const buttons = [...el().querySelectorAll('ion-toolbar ion-buttons[slot="end"] > ion-button')] as HTMLElement[];
+      expect(buttons.map((b) => b.dataset['action'])).toEqual(['share', 'download', 'favorite']);
+      buttons[0].click();
+      buttons[0].click();
+      await settle();
+      expect(storage.shared).toEqual([`${TEST_FOLDER.uri}/42.cbz`]);
     });
 
     it('shows a downloaded gallery\'s thumbnails from the device, keeping them until leaving', async () => {

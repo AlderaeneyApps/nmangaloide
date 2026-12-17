@@ -158,6 +158,8 @@
     "FAVORITE_ERROR": "No s'han pogut actualitzar els teus preferits.",
     "DOWNLOAD": "Descarrega",
     "DOWNLOAD_STARTED": "Descàrrega iniciada. Segueix-la a Descarregant.",
+    "SHARE_CBZ": "Comparteix el fitxer CBZ",
+    "SHARE_CBZ_ERROR": "No s'ha pogut compartir el fitxer CBZ.",
     "DOWNLOAD_ERROR": "No s'ha pogut iniciar la descàrrega.",
     "DOWNLOADING": "Descarregant: mostra el progrés",
     "DOWNLOAD_FAILED": "La descàrrega ha fallat: torna-ho a provar",

@@ -158,6 +158,8 @@
     "FAVORITE_ERROR": "Não foi possível atualizar seus favoritos.",
     "DOWNLOAD": "Baixar",
     "DOWNLOAD_STARTED": "Download iniciado. Acompanhe em Baixando.",
+    "SHARE_CBZ": "Compartilhar arquivo CBZ",
+    "SHARE_CBZ_ERROR": "Não foi possível compartilhar o arquivo CBZ.",
     "DOWNLOAD_ERROR": "Não foi possível iniciar o download.",
     "DOWNLOADING": "Baixando: ver progresso",
     "DOWNLOAD_FAILED": "Falha no download: tentar novamente",

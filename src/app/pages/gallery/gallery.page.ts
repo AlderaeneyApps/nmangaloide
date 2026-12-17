@@ -29,6 +29,7 @@ import {
   heart,
   heartOutline,
   hourglassOutline,
+  shareOutline,
   timeOutline,
 } from 'ionicons/icons';
 
@@ -105,6 +106,7 @@ export class GalleryPage implements OnDestroy {
   protected readonly error = signal(false);
 
   protected readonly isFavorite = computed(() => this.saved.favoriteIds().has(Number(this.id())));
+  protected readonly sharing = signal(false);
   protected readonly savingFavorite = signal(false);
 
   /** 'downloaded', 'queued', 'downloading', 'failed' or null (not downloaded). */
@@ -174,6 +176,7 @@ export class GalleryPage implements OnDestroy {
       heart,
       heartOutline,
       hourglassOutline,
+      shareOutline,
       timeOutline,
     });
     this.saved.load().catch(() => undefined);
@@ -265,6 +268,22 @@ export class GalleryPage implements OnDestroy {
         await this.toast('SETTINGS.DOWNLOAD_FOLDER_ERROR', 'danger');
       }
       return false;
+    }
+  }
+
+  protected async shareDownload(): Promise<void> {
+    if (this.sharing() || this.downloadState() !== 'downloaded') {
+      return;
+    }
+    this.sharing.set(true);
+    try {
+      await this.downloads.shareCbz(Number(this.id()));
+    } catch (error) {
+      if (!isCancelled(error)) {
+        await this.toast('GALLERY.SHARE_CBZ_ERROR', 'danger');
+      }
+    } finally {
+      this.sharing.set(false);
     }
   }
 

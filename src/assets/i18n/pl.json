@@ -158,6 +158,8 @@
     "FAVORITE_ERROR": "Nie udało się zaktualizować ulubionych.",
     "DOWNLOAD": "Pobierz",
     "DOWNLOAD_STARTED": "Pobieranie rozpoczęte. Śledź je w sekcji Pobieranie.",
+    "SHARE_CBZ": "Udostępnij plik CBZ",
+    "SHARE_CBZ_ERROR": "Nie udało się udostępnić pliku CBZ.",
     "DOWNLOAD_ERROR": "Nie udało się rozpocząć pobierania.",
     "DOWNLOADING": "Pobieranie: zobacz postęp",
     "DOWNLOAD_FAILED": "Pobieranie nieudane: spróbuj ponownie",

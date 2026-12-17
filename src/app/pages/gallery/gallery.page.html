@@ -10,6 +10,14 @@
            copies them to its inner button only when it first renders. -->
       @switch (downloadState()) {
         @case ('downloaded') {
+          <ion-button data-action="share" [disabled]="sharing()" (click)="shareDownload()"
+            [attr.aria-label]="'GALLERY.SHARE_CBZ' | transloco">
+            @if (sharing()) {
+              <ion-spinner></ion-spinner>
+            } @else {
+              <ion-icon slot="icon-only" name="share-outline" aria-hidden="true"></ion-icon>
+            }
+          </ion-button>
           <ion-button data-action="download" data-state="downloaded" [attr.aria-label]="'GALLERY.DOWNLOADED' | transloco" (click)="deleteDownload()">
             <ion-icon slot="icon-only" name="checkmark-circle" color="success" aria-hidden="true"></ion-icon>
           </ion-button>
