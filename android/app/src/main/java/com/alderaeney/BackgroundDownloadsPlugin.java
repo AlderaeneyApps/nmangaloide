@@ -47,7 +47,7 @@ public class BackgroundDownloadsPlugin extends Plugin {
     }
 
     /**
-     * Queues a comic: `{ id, title, folderUri, detailsJson, comicInfoXml, delayMs,
+     * Queues a comic: `{ id, title, folderUri, detailsJson, comicInfoXml,
      * pages: [{ number, url, fileName }] }`. Resolves with its state; a comic already
      * queued or downloading is updated and keeps its progress.
      */
@@ -140,8 +140,6 @@ public class BackgroundDownloadsPlugin extends Plugin {
         job.comicInfoXml = call.getString("comicInfoXml", "");
         job.pages = list;
         // getLong() only accepts values too large for an int.
-        Integer delay = call.getInt("delayMs");
-        job.delayMs = delay != null ? Math.max(0, delay) : 1000;
         return job;
     }
 

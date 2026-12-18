@@ -224,6 +224,10 @@ export class HomePage {
 
   private closeSearch(): void {
     this.searchOpen.set(false);
+    this.clearHeaderSearch();
+  }
+
+  protected clearHeaderSearch(): void {
     this.searchText.set('');
     this.textQuery.set('');
   }

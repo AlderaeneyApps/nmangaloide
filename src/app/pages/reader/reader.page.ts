@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   ElementRef,
@@ -65,6 +66,7 @@ const ZOOM_SCALE = 2.5;
   styleUrls: ['./reader.page.scss'],
   providers: [ComicViewService],
   imports: [
+    NgTemplateOutlet,
     LocalPageDirective,
     IonHeader,
     IonToolbar,
@@ -127,6 +129,10 @@ export class ReaderPage implements OnDestroy {
   );
 
   protected readonly index = signal(0);
+  protected readonly progress = computed(() => {
+    const last = this.pages().length - 1;
+    return last > 0 ? this.index() / last : 1;
+  });
   protected readonly current = computed(() => this.pages()[this.index()] ?? null);
   protected readonly hasPrevious = computed(() => this.index() > 0);
   protected readonly hasNext = computed(() => this.index() < this.pages().length - 1);
@@ -311,6 +317,10 @@ export class ReaderPage implements OnDestroy {
   }
 
   protected seek(page: number): void {
+    if (this.mode() === 'paged') {
+      this.goTo(page - 1);
+      return;
+    }
     this.index.set(page - 1);
     this.remember();
     void this.scrollToPage(this.index());
@@ -473,7 +483,7 @@ export class ReaderPage implements OnDestroy {
 
   @HostListener('document:keydown', ['$event'])
   protected onKeydown(event: KeyboardEvent): void {
-    if (this.mode() !== 'paged' || !this.gallery()) {
+    if (this.mode() !== 'paged' || !this.gallery() || event.target instanceof HTMLInputElement) {
       return;
     }
     const [forwardArrow, backArrow] = this.direction() === 'ltr' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];

@@ -7,9 +7,8 @@ import UserNotifications
 /// app in the background, suspended, or closed by the system. The app's web view can't do this:
 /// iOS freezes it soon after the app leaves the screen.
 ///
-/// Every page of a comic is scheduled when the comic is handed over, one page every `delayMs`
-/// (`earliestBeginDate`, and one connection per host), so the image servers' rate limit isn't
-/// hit, with a few attempts per page. Pages go to the app's private storage first
+/// Pages are scheduled together, with one connection per host. A 429 defers the pending
+/// downloads together. Pages go to the app's private storage first
 /// (`Library/NoCloud/downloading/<id>/`, the same folder the app uses, so an interrupted
 /// download resumes where it stopped); when all are there they're packed into `<id>.cbz`
 /// in Documents (shown in the Files app), written as `<id>.cbz.part` and renamed when complete.
@@ -38,7 +37,8 @@ final class BackgroundDownloader: NSObject {
         var detailsJson: String
         var comicInfoXml: String
         var pages: [Page]
-        var delayMs: Int
+        var rateLimits: [String: Int]?
+        var retryAfter: Date?
         var status: Status = .queued
         var done = 0
         /// Failed attempts by page file name.
@@ -69,8 +69,6 @@ final class BackgroundDownloader: NSObject {
     /// Pages being downloaded: the task's identifier by its description, `<id>/<fileName>`.
     /// Events of tasks no longer listed here (cancelled and replaced) are ignored.
     private var pending: [String: Int] = [:]
-    /// When the last scheduled page may start; the next one waits `delayMs` after it.
-    private var nextSlot = Date.distantPast
     /// What the notification shows while the app is in the background (nil when there's none).
     private var shownKey: String?
     private var appActive = true
@@ -141,7 +139,6 @@ final class BackgroundDownloader: NSObject {
                 self.jobs[index].detailsJson = incoming.detailsJson
                 self.jobs[index].comicInfoXml = incoming.comicInfoXml
                 self.jobs[index].pages = incoming.pages
-                self.jobs[index].delayMs = incoming.delayMs
                 self.save()
                 self.resume(incoming.id)
                 completion(self.currentState(incoming))
@@ -169,7 +166,6 @@ final class BackgroundDownloader: NSObject {
             self.save()
             self.cancelTasks(of: id)
             self.deleteFiles(id)
-            self.reschedule()
             self.updateNotification()
             completion()
         }
@@ -214,17 +210,17 @@ final class BackgroundDownloader: NSObject {
         packIfComplete(id)
     }
 
-    /// One page, starting `delayMs` after the previously scheduled one (and `extra` more).
     private func schedule(_ job: Job, _ page: Page, after extra: TimeInterval) {
         guard let url = URL(string: page.url) else {
             return
         }
-        let delay = TimeInterval(max(0, job.delayMs)) / 1000
-        let slot = max(Date().addingTimeInterval(extra), nextSlot.addingTimeInterval(delay))
-        nextSlot = slot
         let task = session.downloadTask(with: URLRequest(url: url))
         task.taskDescription = key(job.id, page.fileName)
-        task.earliestBeginDate = slot
+        let cooldown = jobs.compactMap { $0.retryAfter }.max() ?? .distantPast
+        let delay = max(extra, cooldown.timeIntervalSinceNow)
+        if delay > 0 {
+            task.earliestBeginDate = Date().addingTimeInterval(delay)
+        }
         pending[task.taskDescription!] = task.taskIdentifier
         task.resume()
     }
@@ -242,16 +238,8 @@ final class BackgroundDownloader: NSObject {
         }
     }
 
-    /// After a comic is removed or fails, the others' pages may be waiting for slots booked for its
-    /// pages: they're scheduled again from now.
-    private func reschedule() {
-        cancel(pending)
-        nextSlot = .distantPast
-        resumeAll()
-    }
-
     /// A page task ended: saved, or retried, or the job fails once it's out of attempts.
-    private func pageEnded(_ description: String, saved: Bool) {
+    private func pageEnded(_ description: String, saved: Bool, rateLimited: Bool) {
         pending.removeValue(forKey: description)
         guard case let (id, fileName)? = parse(description), let index = index(of: id),
               jobs[index].status == .queued || jobs[index].status == .downloading,
@@ -268,16 +256,25 @@ final class BackgroundDownloader: NSObject {
         let attempts = (jobs[index].attempts[fileName] ?? 0) + 1
         jobs[index].attempts[fileName] = attempts
         if attempts < Self.pageAttempts {
-            // Wait longer after each failure: a rate limit eases off with time.
-            schedule(jobs[index], page, after: TimeInterval(jobs[index].delayMs * attempts) / 1000)
-            save()
+            if rateLimited {
+                var limits = jobs[index].rateLimits ?? [:]
+                limits[fileName, default: 0] += 1
+                jobs[index].rateLimits = limits
+                jobs[index].retryAfter = Date().addingTimeInterval(30 * Double(limits[fileName, default: 0]))
+                save()
+                // Already submitted tasks need a new earliest start date too.
+                cancel(pending)
+                resumeAll()
+            } else {
+                schedule(jobs[index], page, after: TimeInterval(attempts))
+                save()
+            }
         } else {
             jobs[index].status = .failed
             jobs[index].attempts = [:]
             save()
             cancelTasks(of: id)
             changed(jobs[index])
-            reschedule()
             updateNotification()
         }
     }
@@ -534,7 +531,8 @@ extension BackgroundDownloader: URLSessionDownloadDelegate {
             if error == nil, case let (id, fileName)? = self.parse(description) {
                 saved = self.files.fileExists(atPath: self.stagingDir(id).appendingPathComponent(fileName).path)
             }
-            self.pageEnded(description, saved: saved)
+            let rateLimited = (task.response as? HTTPURLResponse)?.statusCode == 429
+            self.pageEnded(description, saved: saved, rateLimited: rateLimited)
         }
     }
 

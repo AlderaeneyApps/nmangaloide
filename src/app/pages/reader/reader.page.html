@@ -53,26 +53,31 @@
   }
 </ion-content>
 
+<ng-template #progressBar>
+  @let label = 'READER.PAGE_OF' | transloco: { page: index() + 1, total: pages().length };
+  <div class="page-progress">
+    <input #slider class="slider" type="range" min="1" [max]="pages().length" [value]="index() + 1"
+      [dir]="mode() === 'paged' ? direction() : 'ltr'" [style.--progress]="progress() * 100 + '%'"
+      [disabled]="pages().length === 1" (input)="seek(slider.valueAsNumber)" [attr.aria-label]="label" />
+    <span class="counter">{{ label }}</span>
+  </div>
+</ng-template>
+
 @if (mode() === 'scroll' && controlsVisible() && pages().length) {
   <div class="scroll-controls">
-    <input #slider type="range" min="1" [max]="pages().length" [value]="index() + 1"
-      [disabled]="pages().length === 1" (input)="seek(slider.valueAsNumber)"
-      [attr.aria-label]="'READER.PAGE_OF' | transloco: { page: index() + 1, total: pages().length }" />
-    <span class="counter">{{ 'READER.PAGE_OF' | transloco: { page: index() + 1, total: pages().length } }}</span>
+    <ng-container [ngTemplateOutlet]="progressBar" />
   </div>
 }
 
 @if (mode() === 'paged' && !loading() && pages().length > 0) {
   <ion-footer>
-    <ion-toolbar>
+    <ion-toolbar class="paged-toolbar">
       <ion-buttons [slot]="direction() === 'ltr' ? 'end' : 'start'">
         <ion-button data-action="previous" [disabled]="!hasPrevious()" (click)="previous()" [attr.aria-label]="'READER.PREVIOUS' | transloco">
           <ion-icon slot="icon-only" [name]="direction() === 'ltr' ? 'chevron-forward-outline' : 'chevron-back-outline'" aria-hidden="true"></ion-icon>
         </ion-button>
       </ion-buttons>
-      <ion-title class="counter" size="small">
-        {{ 'READER.PAGE_OF' | transloco: { page: index() + 1, total: pages().length } }}
-      </ion-title>
+      <ng-container [ngTemplateOutlet]="progressBar" />
       <ion-buttons [slot]="direction() === 'ltr' ? 'start' : 'end'">
         <ion-button data-action="next" [disabled]="!hasNext()" (click)="next()" [attr.aria-label]="'READER.NEXT' | transloco">
           <ion-icon slot="icon-only" [name]="direction() === 'ltr' ? 'chevron-back-outline' : 'chevron-forward-outline'" aria-hidden="true"></ion-icon>

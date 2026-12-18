@@ -26,7 +26,7 @@ public class BackgroundDownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Queues a comic: `{ id, title, detailsJson, comicInfoXml, delayMs, pages: [{ number, url, fileName }] }`.
+    /// Queues a comic: `{ id, title, detailsJson, comicInfoXml, pages: [{ number, url, fileName }] }`.
     /// Resolves with its state; a comic already queued or downloading is updated and keeps its progress.
     @objc func enqueue(_ call: CAPPluginCall) {
         guard let id = call.getInt("id") else {
@@ -48,8 +48,7 @@ public class BackgroundDownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             title: call.getString("title", ""),
             detailsJson: call.getString("detailsJson", "{}"),
             comicInfoXml: call.getString("comicInfoXml", ""),
-            pages: pages,
-            delayMs: max(0, call.getInt("delayMs", 1000)))
+            pages: pages)
         downloader.enqueue(job) { state in
             call.resolve(state)
         }

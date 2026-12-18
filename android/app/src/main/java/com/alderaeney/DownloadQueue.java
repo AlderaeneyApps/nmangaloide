@@ -46,7 +46,6 @@ final class DownloadQueue {
         volatile String detailsJson;
         volatile String comicInfoXml;
         volatile List<Page> pages;
-        volatile long delayMs;
         volatile Status status = Status.QUEUED;
         volatile int done;
         volatile boolean cancelled;
@@ -122,7 +121,6 @@ final class DownloadQueue {
             existing.detailsJson = incoming.detailsJson;
             existing.comicInfoXml = incoming.comicInfoXml;
             existing.pages = incoming.pages;
-            existing.delayMs = incoming.delayMs;
             result = existing;
         } else {
             jobs.remove(incoming.id);

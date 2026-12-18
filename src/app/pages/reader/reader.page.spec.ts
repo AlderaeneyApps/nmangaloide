@@ -188,6 +188,25 @@ describe('ReaderPage', () => {
     expect(el().querySelector('ion-footer')).toBeNull();
   });
 
+  it.each(['rtl', 'ltr'] as const)('seeks in the configured %s direction in paged mode', async (direction) => {
+    await open('paged', '2', undefined, direction);
+    const slider = el().querySelector<HTMLInputElement>('ion-footer input[type=range]')!;
+    expect(slider.dir).toBe(direction);
+    expect(slider.value).toBe('2');
+    expect(slider.style.getPropertyValue('--progress')).toBe('50%');
+
+    slider.value = '3';
+    slider.dispatchEvent(new Event('input'));
+    await settle();
+    expect(counter()).toBe('3 / 3');
+    expect(images()).toEqual(['https://i.example/galleries/100/3.webp']);
+    expect(slider.style.getPropertyValue('--progress')).toBe('100%');
+
+    button('previous').click();
+    await settle();
+    expect(slider.value).toBe('2');
+  });
+
   it('shows one page at a time and moves with the buttons', async () => {
     await open('paged');
     expect(images()).toEqual(['https://i.example/galleries/100/1.webp']);
@@ -463,7 +482,7 @@ describe('ReaderPage', () => {
         strip.click();
         await vi.waitFor(() => {
           fixture.detectChanges();
-          expect(slider()).toBeTruthy();
+          expect(slider()?.dir).toBe('ltr');
         });
         expect(header().classList.contains('hidden')).toBe(false);
         await scrollTo(400);

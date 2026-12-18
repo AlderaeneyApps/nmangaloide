@@ -835,6 +835,24 @@ describe('HomePage', () => {
       ).toBe('Artist: someone');
     });
 
+    it('reloads the newest galleries when the clear button is tapped without Enter', async () => {
+      await open();
+      http.expectOne(NEWEST).flush(empty);
+      flushCdn();
+      await settle();
+
+      await toggle();
+      await type('cats');
+      http.expectOne(searchFor('cats')).flush(empty);
+      await settle();
+
+      field()!.dispatchEvent(new CustomEvent('ionClear'));
+      await settle();
+      http.expectOne(NEWEST).flush(empty);
+      await settle();
+      expect((field() as HTMLIonSearchbarElement).value).toBe('');
+    });
+
     it('does nothing when closed without having searched, or when Enter is pressed on an empty field', async () => {
       await open();
       http.expectOne(NEWEST).flush(empty);

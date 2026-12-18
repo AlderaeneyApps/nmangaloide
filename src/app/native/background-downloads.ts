@@ -10,8 +10,6 @@ export interface NativeDownloadJob {
   /** Contents of gallery.json and ComicInfo.xml in the CBZ. */
   detailsJson: string;
   comicInfoXml: string;
-  /** Wait between pages, in milliseconds. */
-  delayMs: number;
   /** Page images, saved as `fileName` in the staging folder and in the CBZ. */
   pages: { number: number; url: string; fileName: string }[];
 }

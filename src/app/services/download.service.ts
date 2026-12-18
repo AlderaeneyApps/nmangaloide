@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, InjectionToken, Injector, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -12,12 +12,6 @@ import { DatabaseService } from '../sql-services/database.service';
 import { ComicHandle, LocalComic, LocalPage } from './local-comic';
 import { DownloadFolderService } from './download-folder.service';
 import { SUMMARY_COLUMNS, SavedGalleriesService, SavedGallery } from './saved-galleries.service';
-
-/** Wait between page downloads, so the image servers' rate limit isn't hit. */
-export const DOWNLOAD_PAGE_DELAY = new InjectionToken<number>('DOWNLOAD_PAGE_DELAY', {
-  providedIn: 'root',
-  factory: () => 1000,
-});
 
 /** Waits `ms` milliseconds; a token so tests can record the pauses without waiting. */
 export const DOWNLOAD_SLEEP = new InjectionToken<(ms: number) => Promise<void>>('DOWNLOAD_SLEEP', {
@@ -79,8 +73,7 @@ interface QueueRow {
 }
 
 /**
- * Downloads galleries in the background: one gallery at a time, one page at a time,
- * waiting DOWNLOAD_PAGE_DELAY between pages.
+ * Downloads galleries in the background: one gallery at a time, one page at a time.
  *
  * On Android and iOS the downloading itself is handed over to the native downloader
  * (NATIVE_DOWNLOADER: a foreground service on Android, a background URLSession on iOS),
@@ -110,7 +103,6 @@ export class DownloadService {
   private readonly folders = inject(DownloadFolderService);
   private readonly storage = inject(DOWNLOAD_STORAGE);
   private readonly files = inject(APP_FILES);
-  private readonly pageDelay = inject(DOWNLOAD_PAGE_DELAY);
   private readonly sleep = inject(DOWNLOAD_SLEEP);
   private readonly native = inject(NATIVE_DOWNLOADER);
   private readonly injector = inject(Injector);
@@ -498,7 +490,6 @@ export class DownloadService {
       const pages = [...gallery.pages].sort((a, b) => a.number - b.number);
       this.updateJob(id, { totalPages: pages.length, downloadedPages: done.size });
 
-      let first = true;
       for (const page of pages) {
         if (stopped()) {
           return;
@@ -506,14 +497,7 @@ export class DownloadService {
         if (done.has(page.number)) {
           continue;
         }
-        if (!first) {
-          await this.sleep(this.pageDelay);
-        }
-        first = false;
-        if (stopped()) {
-          return;
-        }
-        const data = await this.fetchPage(page.path);
+        const data = await this.fetchPage(page.path, stopped);
         if (stopped()) {
           return;
         }
@@ -621,7 +605,6 @@ export class DownloadService {
         folderUri: this.folders.root() ?? '',
         detailsJson: JSON.stringify(gallery, null, 2),
         comicInfoXml: comicInfoXml(gallery),
-        delayMs: this.pageDelay,
         pages,
       });
       if (!stopped()) await this.onNativeProgress(state);
@@ -697,11 +680,12 @@ export class DownloadService {
   }
 
   /** One page as base64, with a few attempts before giving up. */
-  private async fetchPage(path: string): Promise<string> {
+  private async fetchPage(path: string, stopped: () => boolean): Promise<string> {
     const url = this.cdn.imageUrl(path);
     if (!url) {
       throw new Error('No image server for the page');
     }
+    let rateLimits = 0;
     let lastError: unknown;
     for (let attempt = 1; attempt <= PAGE_ATTEMPTS; attempt++) {
       try {
@@ -709,9 +693,12 @@ export class DownloadService {
         return stripDataUrl(await blobToDataUrl(blob));
       } catch (error) {
         lastError = error;
-        if (attempt < PAGE_ATTEMPTS) {
-          // Wait longer after each failure: a rate limit eases off with time.
-          await this.sleep(this.pageDelay * attempt);
+        if (attempt < PAGE_ATTEMPTS && !stopped()) {
+          const limited = error instanceof HttpErrorResponse && error.status === 429;
+          await this.sleep(limited ? 30_000 * ++rateLimits : 1000 * attempt);
+        }
+        if (stopped()) {
+          throw error;
         }
       }
     }

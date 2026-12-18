@@ -13,6 +13,7 @@
         inputmode="search"
         showCancelButton="never"
         (ionInput)="onSearchInput($event)"
+        (ionClear)="clearHeaderSearch()"
         (keydown.enter)="submitSearch()"
       ></ion-searchbar>
     } @else {

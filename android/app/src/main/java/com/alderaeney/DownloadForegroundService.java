@@ -28,6 +28,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpRetryException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -44,8 +45,7 @@ import java.util.zip.ZipOutputStream;
  * The app's web view can't do this itself: Android pauses it when it's not visible and
  * destroys it when the app is closed.
  *
- * Like the app did before, one comic at a time, one page at a time, waiting the given
- * delay between pages, with a few attempts per page. Pages go to the app's private
+ * One comic at a time, one page at a time, with a few attempts per page. Pages go to the app's private
  * storage first (`files/downloading/<id>/`, the same folder the app uses, so an
  * interrupted download resumes where it stopped); then they're packed into
  * `<id>.cbz` in the download folder, written as `<id>.cbz.part` and renamed when complete.
@@ -220,7 +220,6 @@ public class DownloadForegroundService extends Service {
             job.done = done;
             changed(job);
 
-            boolean first = true;
             for (DownloadQueue.Page page : pages) {
                 if (job.cancelled || stopping) {
                     break;
@@ -228,13 +227,6 @@ public class DownloadForegroundService extends Service {
                 File file = new File(dir, page.fileName);
                 if (file.isFile()) {
                     continue;
-                }
-                if (!first) {
-                    sleep(job.delayMs);
-                }
-                first = false;
-                if (job.cancelled || stopping) {
-                    break;
                 }
                 fetchPage(page.url, file, job);
                 if (job.cancelled) {
@@ -271,6 +263,7 @@ public class DownloadForegroundService extends Service {
 
     /** One page into `file`, with a few attempts, waiting longer after each failure (a rate limit eases off). */
     private void fetchPage(String url, File file, DownloadQueue.Job job) throws IOException {
+        int rateLimits = 0;
         IOException last = null;
         for (int attempt = 1; attempt <= PAGE_ATTEMPTS; attempt++) {
             try {
@@ -279,7 +272,8 @@ public class DownloadForegroundService extends Service {
             } catch (IOException e) {
                 last = e;
                 if (attempt < PAGE_ATTEMPTS && !job.cancelled && !stopping) {
-                    sleep(job.delayMs * attempt);
+                    boolean limited = e instanceof HttpRetryException && ((HttpRetryException) e).responseCode() == 429;
+                    sleep(limited ? 30_000L * ++rateLimits : 1000L * attempt);
                 }
                 if (job.cancelled || stopping) {
                     throw e;
@@ -299,7 +293,7 @@ public class DownloadForegroundService extends Service {
             connection.setInstanceFollowRedirects(true);
             int code = connection.getResponseCode();
             if (code < 200 || code >= 300) {
-                throw new IOException("HTTP " + code + " for " + url);
+                throw new HttpRetryException("HTTP " + code + " for " + url, code);
             }
             long size = 0;
             try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(temp)) {
