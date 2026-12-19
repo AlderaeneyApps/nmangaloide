@@ -85,6 +85,7 @@ describe('DownloadService', () => {
   let appFiles: FakeAppFiles;
   let http: HttpTestingController;
   let service: DownloadService;
+  let now: number;
   let events: string[];
   let sleep: ReturnType<typeof vi.fn>;
 
@@ -108,13 +109,19 @@ describe('DownloadService', () => {
     storage = new FakeDownloadStorage();
     preferences = new FakePreferences();
     appFiles = new FakeAppFiles();
+    now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
     events = [];
     sleep = vi.fn(async (ms: number) => {
+      now += ms;
       events.push(`wait ${ms}`);
     });
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    http.verify();
+  });
 
   /** Answers every pending request to `url` once one shows up. */
   async function respond(url: string, body: Blob | object, label?: string) {
@@ -174,7 +181,7 @@ describe('DownloadService', () => {
     await respond(pageUrl(1, 3), image('page 3'), 'page 3');
     await vi.waitFor(() => expect(service.jobs()).toEqual([]));
 
-    expect(events).toEqual(['page 1', 'page 2', 'page 3']);
+    expect(events).toEqual(['page 1', 'wait 750', 'page 2', 'wait 750', 'page 3']);
     expect([...storage.files.keys()]).toEqual([`${ROOT}/1.cbz`]);
     const contents = await cbzContents(1);
     expect(contents.map(([name]) => name)).toEqual(['gallery.json', 'ComicInfo.xml', '001.webp', '002.webp', '003.webp']);
@@ -258,6 +265,25 @@ describe('DownloadService', () => {
     ]);
   });
 
+  it('chains requests and counts transfer time towards the 750 ms interval', async () => {
+    db.seedSaved({ id: 1, is_favorite: 0, download_status: 'queued', details_json: JSON.stringify(gallery(1, 3)) });
+    setUp();
+    await service.init();
+    await cdn();
+
+    const first = await vi.waitFor(() => http.expectOne(pageUrl(1, 1)));
+    now += 900;
+    http.expectNone(pageUrl(1, 2));
+    first.flush(image());
+    const second = await vi.waitFor(() => http.expectOne(pageUrl(1, 2)));
+    expect(sleep).not.toHaveBeenCalled();
+    now += 200;
+    second.flush(image());
+    await respond(pageUrl(1, 3), image());
+    await vi.waitFor(() => expect(service.stateOf(1)).toBe('downloaded'));
+    expect(sleep.mock.calls).toEqual([[550]]);
+  });
+
   it('counts only 429 responses for the longer waits and resets after success', async () => {
     db.seedSaved({ id: 1, is_favorite: 0, download_status: 'queued', details_json: JSON.stringify(gallery(1, 2)) });
     setUp();
@@ -272,7 +298,7 @@ describe('DownloadService', () => {
       }
     }
     await vi.waitFor(() => expect(service.stateOf(1)).toBe('downloaded'));
-    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 30_000, 30_000]);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 30_000, 750, 30_000]);
   });
 
   it('retries a failing page, then marks the download failed, and can resume it', async () => {

@@ -7,8 +7,8 @@ import UserNotifications
 /// app in the background, suspended, or closed by the system. The app's web view can't do this:
 /// iOS freezes it soon after the app leaves the screen.
 ///
-/// Pages are scheduled together, with one connection per host. A 429 defers the pending
-/// downloads together. Pages go to the app's private storage first
+/// Only one page across all comics is submitted to iOS at a time. Its completion
+/// schedules the next page. Pages go to the app's private storage first
 /// (`Library/NoCloud/downloading/<id>/`, the same folder the app uses, so an interrupted
 /// download resumes where it stopped); when all are there they're packed into `<id>.cbz`
 /// in Documents (shown in the Files app), written as `<id>.cbz.part` and renamed when complete.
@@ -66,9 +66,10 @@ final class BackgroundDownloader: NSObject {
     private let queue = DispatchQueue(label: "nMangaloide downloads")
     private var jobs: [Job] = []
     private var labels = Labels()
-    /// Pages being downloaded: the task's identifier by its description, `<id>/<fileName>`.
-    /// Events of tasks no longer listed here (cancelled and replaced) are ignored.
-    private var pending: [String: Int] = [:]
+    private var activeTask: URLSessionTask?
+    private var requestStartedAt: Date?
+    private var nextRequestAt = Date.distantPast
+    private static let requestInterval: TimeInterval = 0.75
     /// What the notification shows while the app is in the background (nil when there's none).
     private var shownKey: String?
     private var appActive = true
@@ -107,18 +108,19 @@ final class BackgroundDownloader: NSObject {
         restore()
         // Reconnects to the tasks left from before the app was closed; nothing else runs until they're known.
         session.getAllTasks { tasks in
-            for task in tasks where task.state != .completed {
-                if let description = task.taskDescription {
-                    self.pending[description] = max(self.pending[description] ?? 0, task.taskIdentifier)
+            // Older versions submitted whole comics. Keep at most one valid task.
+            for task in tasks.sorted(by: { $0.taskIdentifier < $1.taskIdentifier }) where task.state != .completed {
+                guard task.state == .running, self.activeTask == nil, let description = task.taskDescription,
+                      let (id, name) = self.parse(description), let index = self.index(of: id),
+                      self.jobs[index].status != .failed,
+                      self.jobs[index].pages.contains(where: { $0.fileName == name }) else {
+                    task.cancel()
+                    continue
                 }
+                self.activeTask = task
             }
             self.queue.resume()
-            self.queue.async {
-                // Tasks of comics removed or failed while their cancellation didn't get through.
-                let active = Set(self.jobs.filter { $0.status == .queued || $0.status == .downloading }.map { $0.id })
-                self.cancel(self.pending.filter { self.parse($0.key).map { !active.contains($0.0) } ?? true })
-                self.resumeAll()
-            }
+            self.queue.async { self.startNextPage() }
         }
     }
 
@@ -140,7 +142,7 @@ final class BackgroundDownloader: NSObject {
                 self.jobs[index].comicInfoXml = incoming.comicInfoXml
                 self.jobs[index].pages = incoming.pages
                 self.save()
-                self.resume(incoming.id)
+                self.startNextPage()
                 completion(self.currentState(incoming))
                 return
             }
@@ -154,7 +156,7 @@ final class BackgroundDownloader: NSObject {
             self.jobs.removeAll { $0.id == incoming.id }
             self.jobs.append(incoming)
             self.save()
-            self.resume(incoming.id)
+            self.startNextPage()
             completion(self.currentState(incoming))
         }
     }
@@ -164,7 +166,10 @@ final class BackgroundDownloader: NSObject {
         queue.async {
             self.jobs.removeAll { $0.id == id }
             self.save()
-            self.cancelTasks(of: id)
+            if let description = self.activeTask?.taskDescription, self.parse(description)?.0 == id {
+                // Keep the slot occupied until the cancellation callback arrives.
+                self.activeTask?.cancel()
+            }
             self.deleteFiles(id)
             self.updateNotification()
             completion()
@@ -188,106 +193,61 @@ final class BackgroundDownloader: NSObject {
 
     // MARK: - Scheduling
 
-    private func resumeAll() {
-        for job in jobs where job.status == .queued || job.status == .downloading {
-            resume(job.id)
-        }
-    }
-
-    /// Schedules the pages of a job that aren't saved or being downloaded; packs it if they're all saved.
-    private func resume(_ id: Int) {
-        guard let index = index(of: id), jobs[index].status != .failed else {
-            return
-        }
-        let dir = stagingDir(id)
-        try? files.createDirectory(at: dir, withIntermediateDirectories: true)
-        let pages = jobs[index].pages.sorted { $0.number < $1.number }
-        jobs[index].done = pages.filter { isSaved(id, $0) }.count
-        for page in pages where !isSaved(id, page) && pending[key(id, page.fileName)] == nil {
-            schedule(jobs[index], page, after: 0)
-        }
-        changed(jobs[index])
-        packIfComplete(id)
-    }
-
-    private func schedule(_ job: Job, _ page: Page, after extra: TimeInterval) {
-        guard let url = URL(string: page.url) else {
-            return
-        }
-        let task = session.downloadTask(with: URLRequest(url: url))
-        task.taskDescription = key(job.id, page.fileName)
-        let cooldown = jobs.compactMap { $0.retryAfter }.max() ?? .distantPast
-        let delay = max(extra, cooldown.timeIntervalSinceNow)
-        if delay > 0 {
-            task.earliestBeginDate = Date().addingTimeInterval(delay)
-        }
-        pending[task.taskDescription!] = task.taskIdentifier
-        task.resume()
-    }
-
-    private func cancelTasks(of id: Int) {
-        let prefix = "\(id)/"
-        cancel(pending.filter { $0.key.hasPrefix(prefix) })
-    }
-
-    private func cancel(_ tasks: [String: Int]) {
-        tasks.keys.forEach { pending.removeValue(forKey: $0) }
-        let ids = Set(tasks.values)
-        session.getAllTasks { all in
-            all.filter { ids.contains($0.taskIdentifier) }.forEach { $0.cancel() }
-        }
-    }
-
-    /// A page task ended: saved, or retried, or the job fails once it's out of attempts.
-    private func pageEnded(_ description: String, saved: Bool, rateLimited: Bool) {
-        pending.removeValue(forKey: description)
-        guard case let (id, fileName)? = parse(description), let index = index(of: id),
-              jobs[index].status == .queued || jobs[index].status == .downloading,
-              let page = jobs[index].pages.first(where: { $0.fileName == fileName }) else {
-            return
-        }
-        if saved {
+    /// Called only on queue. Enqueueing another comic cannot bypass the current page or its retry.
+    private func startNextPage() {
+        guard activeTask == nil else { return }
+        while let index = jobs.firstIndex(where: { $0.status == .queued || $0.status == .downloading }) {
+            let id = jobs[index].id
+            let pages = jobs[index].pages
+            let missing = pages.filter { !isSaved(id, $0) }
+            jobs[index].done = pages.count - missing.count
+            if !pages.isEmpty && missing.isEmpty {
+                pack(at: index)
+                continue
+            }
+            guard let page = missing.min(by: { $0.number < $1.number }), let url = URL(string: page.url) else {
+                jobs[index].status = .failed
+                save()
+                changed(jobs[index])
+                continue
+            }
             jobs[index].status = .downloading
-            jobs[index].done = jobs[index].pages.filter { isSaved(id, $0) }.count
             changed(jobs[index])
-            packIfComplete(id)
+            let task = session.downloadTask(with: URLRequest(url: url))
+            task.taskDescription = key(id, page.fileName)
+            let earliest = max(nextRequestAt, jobs[index].retryAfter ?? .distantPast)
+            if earliest > Date() {
+                task.earliestBeginDate = earliest
+            }
+            activeTask = task
+            task.resume()
             return
         }
+    }
+
+    private func pageFailed(_ description: String, rateLimited: Bool) {
+        guard let (id, fileName) = parse(description), let index = index(of: id) else { return }
         let attempts = (jobs[index].attempts[fileName] ?? 0) + 1
         jobs[index].attempts[fileName] = attempts
-        if attempts < Self.pageAttempts {
-            if rateLimited {
-                var limits = jobs[index].rateLimits ?? [:]
-                limits[fileName, default: 0] += 1
-                jobs[index].rateLimits = limits
-                jobs[index].retryAfter = Date().addingTimeInterval(30 * Double(limits[fileName, default: 0]))
-                save()
-                // Already submitted tasks need a new earliest start date too.
-                cancel(pending)
-                resumeAll()
-            } else {
-                schedule(jobs[index], page, after: TimeInterval(attempts))
-                save()
-            }
-        } else {
+        if attempts >= Self.pageAttempts {
             jobs[index].status = .failed
-            jobs[index].attempts = [:]
-            save()
-            cancelTasks(of: id)
             changed(jobs[index])
             updateNotification()
+        } else if rateLimited {
+            let count = (jobs[index].rateLimits?[fileName] ?? 0) + 1
+            if jobs[index].rateLimits == nil { jobs[index].rateLimits = [:] }
+            jobs[index].rateLimits?[fileName] = count
+            jobs[index].retryAfter = Date().addingTimeInterval(30 * Double(count))
+        } else {
+            jobs[index].retryAfter = Date().addingTimeInterval(TimeInterval(attempts))
         }
+        save()
     }
 
     /// Packs a job whose pages are all saved into `<id>.cbz`, then forgets it.
-    private func packIfComplete(_ id: Int) {
-        guard let index = index(of: id) else {
-            return
-        }
+    private func pack(at index: Int) {
         let job = jobs[index]
-        guard !job.pages.isEmpty, job.pages.allSatisfy({ isSaved(id, $0) }) else {
-            return
-        }
+        let id = job.id
         // Packing takes a few seconds for a large comic: ask for time in case the app is leaving.
         let task = UIApplication.shared.beginBackgroundTask(withName: "nMangaloide pack \(id)")
         defer {
@@ -405,7 +365,7 @@ final class BackgroundDownloader: NSObject {
         }
     }
 
-    /// A job's state after resume(), which may have packed it already (it's then no longer listed).
+    /// A job's state after startNextPage(), which may have packed it already (it's then no longer listed).
     private func currentState(_ job: Job) -> [String: Any] {
         if let index = index(of: job.id) {
             return state(jobs[index])
@@ -514,25 +474,30 @@ extension BackgroundDownloader: URLSessionDownloadDelegate {
         }
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let description = task.taskDescription else {
-            return
-        }
-        let identifier = task.taskIdentifier
+    // Use the actual request start, since iOS can delay a scheduled background transfer.
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        let start = metrics.transactionMetrics.last?.requestStartDate
         queue.async {
-            guard self.pending[description] == identifier else {
-                return
+            if self.activeTask?.taskIdentifier == task.taskIdentifier {
+                self.requestStartedAt = start
             }
-            if (error as? URLError)?.code == .cancelled {
-                self.pending.removeValue(forKey: description)
-                return
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let description = task.taskDescription else { return }
+        queue.async {
+            guard self.activeTask?.taskIdentifier == task.taskIdentifier else { return }
+            self.activeTask = nil
+            // Without metrics, conservatively count the interval from completion.
+            self.nextRequestAt = (self.requestStartedAt ?? Date()).addingTimeInterval(Self.requestInterval)
+            self.requestStartedAt = nil
+            defer { self.startNextPage() }
+            guard (error as? URLError)?.code != .cancelled, let (id, name) = self.parse(description) else { return }
+            let file = self.stagingDir(id).appendingPathComponent(name)
+            if error != nil || !self.files.fileExists(atPath: file.path) {
+                self.pageFailed(description, rateLimited: (task.response as? HTTPURLResponse)?.statusCode == 429)
             }
-            var saved = false
-            if error == nil, case let (id, fileName)? = self.parse(description) {
-                saved = self.files.fileExists(atPath: self.stagingDir(id).appendingPathComponent(fileName).path)
-            }
-            let rateLimited = (task.response as? HTTPURLResponse)?.statusCode == 429
-            self.pageEnded(description, saved: saved, rateLimited: rateLimited)
         }
     }
 

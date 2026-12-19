@@ -17,6 +17,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import androidx.core.app.NotificationCompat;
@@ -70,6 +71,7 @@ public class DownloadForegroundService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Object pause = new Object();
     private volatile boolean stopping = false;
+    private long nextRequestAt;
     private int lastStartId = 0;
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
@@ -267,6 +269,11 @@ public class DownloadForegroundService extends Service {
         IOException last = null;
         for (int attempt = 1; attempt <= PAGE_ATTEMPTS; attempt++) {
             try {
+                sleep(nextRequestAt - SystemClock.elapsedRealtime());
+                if (job.cancelled || stopping) {
+                    throw new IOException("Download stopped");
+                }
+                nextRequestAt = SystemClock.elapsedRealtime() + 750;
                 fetch(url, file);
                 return;
             } catch (IOException e) {
@@ -458,10 +465,10 @@ public class DownloadForegroundService extends Service {
         if (ms <= 0) {
             return;
         }
-        long until = System.currentTimeMillis() + ms;
+        long until = SystemClock.elapsedRealtime() + ms;
         synchronized (pause) {
             long left;
-            while (!stopping && (left = until - System.currentTimeMillis()) > 0) {
+            while (!stopping && (left = until - SystemClock.elapsedRealtime()) > 0) {
                 try {
                     pause.wait(left);
                 } catch (InterruptedException e) {

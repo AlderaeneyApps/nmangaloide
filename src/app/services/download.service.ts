@@ -104,6 +104,7 @@ export class DownloadService {
   private readonly storage = inject(DOWNLOAD_STORAGE);
   private readonly files = inject(APP_FILES);
   private readonly sleep = inject(DOWNLOAD_SLEEP);
+  private nextRequestAt = 0;
   private readonly native = inject(NATIVE_DOWNLOADER);
   private readonly injector = inject(Injector);
 
@@ -688,6 +689,14 @@ export class DownloadService {
     let rateLimits = 0;
     let lastError: unknown;
     for (let attempt = 1; attempt <= PAGE_ATTEMPTS; attempt++) {
+      const wait = Math.ceil(this.nextRequestAt - performance.now());
+      if (wait > 0) {
+        await this.sleep(wait);
+      }
+      if (stopped()) {
+        throw new Error('Download stopped');
+      }
+      this.nextRequestAt = performance.now() + 750;
       try {
         const blob = await firstValueFrom(this.http.get(url, { responseType: 'blob' }));
         return stripDataUrl(await blobToDataUrl(blob));
