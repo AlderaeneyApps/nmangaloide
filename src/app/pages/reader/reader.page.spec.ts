@@ -188,10 +188,12 @@ describe('ReaderPage', () => {
     expect(el().querySelector('ion-footer')).toBeNull();
   });
 
-  it.each(['rtl', 'ltr'] as const)('seeks in the configured %s direction in paged mode', async (direction) => {
+  it.each(['rtl', 'ltr'] as const)('advances the slider toward the next button in %s mode', async (direction) => {
     await open('paged', '2', undefined, direction);
     const slider = el().querySelector<HTMLInputElement>('ion-footer input[type=range]')!;
-    expect(slider.dir).toBe(direction);
+    const nextSlot = button('next').closest('ion-buttons')!.slot;
+    expect(nextSlot).toBe(direction === 'ltr' ? 'start' : 'end');
+    expect(slider.dir).toBe(nextSlot === 'start' ? 'rtl' : 'ltr');
     expect(slider.value).toBe('2');
     expect(slider.style.getPropertyValue('--progress')).toBe('50%');
 

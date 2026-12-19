@@ -57,7 +57,7 @@
   @let label = 'READER.PAGE_OF' | transloco: { page: index() + 1, total: pages().length };
   <div class="page-progress">
     <input #slider class="slider" type="range" min="1" [max]="pages().length" [value]="index() + 1"
-      [dir]="mode() === 'paged' ? direction() : 'ltr'" [style.--progress]="progress() * 100 + '%'"
+      [dir]="mode() === 'paged' && direction() === 'ltr' ? 'rtl' : 'ltr'" [style.--progress]="progress() * 100 + '%'"
       [disabled]="pages().length === 1" (input)="seek(slider.valueAsNumber)" [attr.aria-label]="label" />
     <span class="counter">{{ label }}</span>
   </div>
