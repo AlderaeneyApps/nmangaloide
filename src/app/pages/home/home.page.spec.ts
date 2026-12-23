@@ -7,7 +7,7 @@ import { WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
-import { NavController, Platform } from '@ionic/angular';
+import { IonContent, NavController, Platform } from '@ionic/angular';
 
 import { GalleryListItem, GallerySort } from '../../api';
 import { GallerySortService } from '../../services/gallery-sort.service';
@@ -571,19 +571,20 @@ describe('HomePage', () => {
       expect(el().querySelector('[data-filter="saved-tags"]')).toBeTruthy();
     });
 
-    it('picks up tag changes when the page is shown again, without reloading otherwise', async () => {
+    it('reloads and scrolls to the top on return only when saved tags change', async () => {
       http
         .expectOne(searchFor(SAVED))
         .flush({ result: [], num_pages: 0, per_page: 25, total: 0 });
       flushCdn();
       await settle();
-      const page = fixture.componentInstance as unknown as {
-        ionViewWillEnter(): void;
-      };
+      const page = fixture.componentInstance;
+      const content = fixture.debugElement.query(By.directive(IonContent)).injector.get(IonContent);
+      const scrollToTop = vi.spyOn(content, 'scrollToTop').mockResolvedValue(undefined);
 
       page.ionViewWillEnter();
       await settle();
       http.expectNone(() => true); // nothing changed
+      expect(scrollToTop).not.toHaveBeenCalled();
 
       await TestBed.inject(TagPreferencesService).setState(
         {
@@ -597,9 +598,11 @@ describe('HomePage', () => {
       );
       await settle();
       http.expectNone(() => true); // not live: only when coming back to the page
+      expect(scrollToTop).not.toHaveBeenCalled();
 
       page.ionViewWillEnter();
       await settle();
+      expect(scrollToTop).toHaveBeenCalledExactlyOnceWith(0);
       http
         .expectOne(searchFor('tag:"full color" -tag:"yaoi" tag:"yuri"'))
         .flush({ result: [], num_pages: 0, per_page: 25, total: 0 });

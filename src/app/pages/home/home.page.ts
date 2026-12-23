@@ -121,6 +121,7 @@ export class HomePage {
   /** The `q` search as a type + name, when it's a single filter (shown as a chip). */
   protected readonly filter = computed(() => parseSingleFilter(this.routeQuery()));
 
+  private readonly content = viewChild.required(IonContent);
   private readonly searchbar = viewChild(IonSearchbar);
 
   /** True while the list is filtered by the tags saved on the Tags page (no `q` search). */
@@ -239,6 +240,7 @@ export class HomePage {
    */
   ionViewWillEnter(): void {
     if (this.loadedQuery !== null && !this.query() && this.savedTagsQuery() !== this.loadedQuery) {
+      void this.content().scrollToTop(0);
       void this.loadFirstPage();
     }
   }
