@@ -441,6 +441,19 @@ describe('ReaderPage', () => {
     }
   });
 
+  it('ignores and preserves saved progress when remembering is disabled', async () => {
+    await open('paged', undefined, () => {
+      db.settings.set('remember_reading_position', 'false');
+      db.saved.set(42, { is_downloaded: 1, reading_position: 3 });
+    });
+    expect(counter()).toBe('1 / 3');
+    button('next').click();
+    fixture.destroy();
+    await Promise.resolve();
+    expect(db.runs.some(({ statement }) => statement.includes('reading_position'))).toBe(false);
+    expect(db.saved.get(42)?.['reading_position']).toBe(3);
+  });
+
   it('does not track a gallery that is only queued for download', async () => {
     await open('paged', undefined, () => db.saved.set(42, { download_status: 'queued', reading_position: 3 }));
     expect(counter()).toBe('1 / 3');

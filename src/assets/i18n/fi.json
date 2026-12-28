@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "Tiedosto ei ole kelvollinen nMangaloide-varmuuskopio.",
     "IMPORT_NEWER": "Tämä varmuuskopio on tehty sovelluksen uudemmalla versiolla. Päivitä sovellus tuodaksesi sen.",
     "READER": "Lukija",
+    "REMEMBER_POSITION": "Muista lukukohta",
     "READER_MODE": {
       "scroll": "Loputon vieritys",
       "paged": "Sivu kerrallaan"

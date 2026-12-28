@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "Ese archivo no es una copia válida de nMangaloide.",
     "IMPORT_NEWER": "Esta copia es de una versión más reciente de la app. Actualiza la app para importarla.",
     "READER": "Lector",
+    "REMEMBER_POSITION": "Recordar la última posición de lectura",
     "READER_MODE": {
       "scroll": "Desplazamiento infinito",
       "paged": "Una página cada vez"

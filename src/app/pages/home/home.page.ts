@@ -16,6 +16,8 @@ import {
   IonPopover,
   IonRefresher,
   IonRefresherContent,
+  IonRouterLink,
+  IonRouterLinkWithHref,
   IonSearchbar,
   IonSpinner,
   IonText,
@@ -58,6 +60,8 @@ const MAX_PAGES_PER_LOAD = 3;
   styleUrls: ['./home.page.scss'],
   imports: [
     RouterLink,
+    IonRouterLink,
+    IonRouterLinkWithHref,
     IonHeader,
     IonToolbar,
     IonButtons,

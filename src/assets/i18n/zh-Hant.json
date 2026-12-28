@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "此檔案不是有效的 nMangaloide 備份。",
     "IMPORT_NEWER": "此備份來自較新版本的 App。請更新 App 後再匯入。",
     "READER": "閱讀器",
+    "REMEMBER_POSITION": "記住閱讀位置",
     "READER_MODE": {
       "scroll": "無限捲動",
       "paged": "逐頁閱讀"

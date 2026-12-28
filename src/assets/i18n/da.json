@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "Filen er ikke en gyldig nMangaloide-sikkerhedskopi.",
     "IMPORT_NEWER": "Denne sikkerhedskopi er fra en nyere version af appen. Opdater appen for at importere den.",
     "READER": "Læser",
+    "REMEMBER_POSITION": "Husk læseposition",
     "READER_MODE": {
       "scroll": "Uendelig rulning",
       "paged": "Én side ad gangen"

@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "Diese Datei ist keine gültige nMangaloide-Sicherung.",
     "IMPORT_NEWER": "Diese Sicherung stammt aus einer neueren App-Version. Aktualisiere die App, um sie zu importieren.",
     "READER": "Reader",
+    "REMEMBER_POSITION": "Leseposition merken",
     "READER_MODE": {
       "scroll": "Endloses Scrollen",
       "paged": "Eine Seite nach der anderen"

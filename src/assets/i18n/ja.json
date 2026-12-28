@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "このファイルは有効な nMangaloide のバックアップではありません。",
     "IMPORT_NEWER": "このバックアップは新しいバージョンのアプリで作成されています。インポートするにはアプリを更新してください。",
     "READER": "リーダー",
+    "REMEMBER_POSITION": "読んでいた位置を記憶する",
     "READER_MODE": {
       "scroll": "無限スクロール",
       "paged": "1ページずつ"

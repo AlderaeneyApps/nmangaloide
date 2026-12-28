@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "Aquest fitxer no és una còpia vàlida de nMangaloide.",
     "IMPORT_NEWER": "Aquesta còpia és d'una versió més nova de l'app. Actualitza l'app per importar-la.",
     "READER": "Lector",
+    "REMEMBER_POSITION": "Recorda la darrera posició de lectura",
     "READER_MODE": {
       "scroll": "Desplaçament infinit",
       "paged": "Una pàgina cada cop"

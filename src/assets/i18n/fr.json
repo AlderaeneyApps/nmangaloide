@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "Ce fichier n’est pas une sauvegarde nMangaloide valide.",
     "IMPORT_NEWER": "Cette sauvegarde provient d’une version plus récente de l’app. Mettez l’app à jour pour l’importer.",
     "READER": "Lecteur",
+    "REMEMBER_POSITION": "Mémoriser la position de lecture",
     "READER_MODE": {
       "scroll": "Défilement infini",
       "paged": "Une page à la fois"

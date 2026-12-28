@@ -314,6 +314,19 @@ describe('SettingsPage', () => {
       expect(group(el).value).toBe('scroll');
     });
 
+    it('remembers reading positions by default and persists both checkbox states', async () => {
+      const fixture = await render();
+      const checkbox: HTMLIonCheckboxElement = fixture.nativeElement.querySelector('[data-setting="remember-position"] ion-checkbox');
+      expect(checkbox.checked).toBe(true);
+      for (const checked of [false, true]) {
+        checkbox.dispatchEvent(new CustomEvent('ionChange', { detail: { checked } }));
+        await settle();
+        fixture.detectChanges();
+        expect(db.settings.get('remember_reading_position')).toBe(String(checked));
+        expect(checkbox.checked).toBe(checked);
+      }
+    });
+
     it('shows the saved mode', async () => {
       db.settings.set('reader_mode', 'paged');
       const el: HTMLElement = (await render()).nativeElement;

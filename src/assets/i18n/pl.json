@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "Ten plik nie jest prawidłową kopią zapasową nMangaloide.",
     "IMPORT_NEWER": "Ta kopia zapasowa pochodzi z nowszej wersji aplikacji. Zaktualizuj aplikację, aby ją zaimportować.",
     "READER": "Czytnik",
+    "REMEMBER_POSITION": "Zapamiętaj miejsce czytania",
     "READER_MODE": {
       "scroll": "Przewijanie ciągłe",
       "paged": "Jedna strona naraz"

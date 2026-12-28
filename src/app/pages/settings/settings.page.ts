@@ -108,6 +108,7 @@ export class SettingsPage implements OnInit {
 
   /** The biometric lock is being turned on (waiting for the prompt) or off. */
   protected readonly changingLock = signal(false);
+  protected readonly changingPositionSetting = signal(false);
 
   constructor() {
     addIcons({ cloudUploadOutline, cloudDownloadOutline, fingerPrintOutline, folderOpenOutline, folderOutline, keyOutline, shareOutline });
@@ -173,6 +174,20 @@ export class SettingsPage implements OnInit {
       // Ionic already toggled it; put it back if the setting didn't change.
       checkbox.checked = this.lock.enabled();
       this.changingLock.set(false);
+    }
+  }
+
+  protected async onRememberPositionChange(event: Event): Promise<void> {
+    const checkbox = event.target as HTMLIonCheckboxElement;
+    const enabled = (event as CustomEvent<{ checked: boolean }>).detail.checked;
+    this.changingPositionSetting.set(true);
+    try {
+      await this.settings.setRememberReadingPosition(enabled);
+    } catch {
+      checkbox.checked = this.settings.rememberReadingPosition();
+      await this.toast('SETTINGS.SETTINGS_SAVE_ERROR', 'danger');
+    } finally {
+      this.changingPositionSetting.set(false);
     }
   }
 

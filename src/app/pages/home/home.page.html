@@ -81,6 +81,7 @@
     <div class="search-filter">
       <ion-chip
         [outline]="true"
+        routerDirection="forward"
         routerLink="/tags"
         [queryParams]="backParams()"
         [attr.aria-label]="'HOME.SAVED_TAGS_HINT' | transloco"
@@ -112,7 +113,7 @@
   } @else {
     <div class="gallery-grid">
       @for (gallery of galleries(); track gallery.id) {
-        <a class="card-link" [routerLink]="['/gallery', gallery.id]" [queryParams]="backParams()">
+        <a class="card-link" routerDirection="forward" [routerLink]="['/gallery', gallery.id]" [queryParams]="backParams()">
           <app-gallery-card [gallery]="gallery"></app-gallery-card>
         </a>
       }

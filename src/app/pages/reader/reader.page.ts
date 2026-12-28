@@ -182,9 +182,9 @@ export class ReaderPage implements OnDestroy {
     try {
       const [gallery, position] = await Promise.all([
         this.comic.load(id),
-        this.saved.readingPosition(id).catch(() => null),
-        // Fall back to the default mode if the setting can't be read.
-        this.settings.load().catch(() => undefined),
+        this.settings.load()
+          .then(() => this.settings.rememberReadingPosition() ? this.saved.readingPosition(id) : null)
+          .catch(() => null),
       ]);
       if (load !== this.loads) {
         return;
@@ -267,7 +267,7 @@ export class ReaderPage implements OnDestroy {
   }
 
   private remember(fraction = 0): void {
-    if (this.savedId === null) {
+    if (this.savedId === null || !this.settings.rememberReadingPosition()) {
       return;
     }
     this.pendingPosition = this.index() + 1 + fraction;
@@ -278,9 +278,10 @@ export class ReaderPage implements OnDestroy {
   @HostListener('document:visibilitychange')
   protected flushPosition(): void {
     clearTimeout(this.saveTimer);
-    if (this.savedId !== null && this.pendingPosition !== null) {
-      void this.saved.saveReadingPosition(this.savedId, this.pendingPosition).catch(() => undefined);
-      this.pendingPosition = null;
+    const position = this.pendingPosition;
+    this.pendingPosition = null;
+    if (this.savedId !== null && position !== null && this.settings.rememberReadingPosition()) {
+      void this.saved.saveReadingPosition(this.savedId, position).catch(() => undefined);
     }
   }
 

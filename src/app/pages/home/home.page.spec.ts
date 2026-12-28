@@ -113,6 +113,21 @@ describe('HomePage', () => {
     ).toBe('/gallery/1?from=%2F');
   });
 
+  it('keeps the results behind the gallery after reselecting the home tab', async () => {
+    http.expectOne(`${BASE}/galleries?page=1&per_page=25`).flush({ result: [gallery(1)], num_pages: 1 });
+    flushCdn();
+    await settle();
+
+    // A same-URL navigation skips outlet activation, leaving the tab's direction pending.
+    const nav = TestBed.inject(NavController);
+    nav.setDirection('root');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    fixture.nativeElement.querySelector('a.card-link').click();
+
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(nav.consumeTransition().direction).toBe('forward');
+  });
+
   it('shows distinct results before the thumbnail server responds', async () => {
     http.expectOne(`${BASE}/galleries?page=1&per_page=25`)
       .flush({ result: [gallery(1), gallery(1)], num_pages: 1 });

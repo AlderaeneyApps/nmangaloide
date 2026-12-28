@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "Esse arquivo não é um backup válido do nMangaloide.",
     "IMPORT_NEWER": "Este backup é de uma versão mais nova do app. Atualize o app para importá-lo.",
     "READER": "Leitor",
+    "REMEMBER_POSITION": "Lembrar a posição de leitura",
     "READER_MODE": {
       "scroll": "Rolagem infinita",
       "paged": "Uma página por vez"

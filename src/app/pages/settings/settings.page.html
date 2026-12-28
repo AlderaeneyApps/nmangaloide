@@ -103,6 +103,16 @@
     <ion-list-header>
       <ion-label>{{ 'SETTINGS.READER' | transloco }}</ion-label>
     </ion-list-header>
+    <ion-item data-setting="remember-position">
+      <ion-checkbox
+        justify="space-between"
+        [checked]="settings.rememberReadingPosition()"
+        [disabled]="changingPositionSetting()"
+        (ionChange)="onRememberPositionChange($event)"
+      >
+        <div class="ion-text-wrap">{{ 'SETTINGS.REMEMBER_POSITION' | transloco }}</div>
+      </ion-checkbox>
+    </ion-item>
     <ion-radio-group [value]="settings.readerMode()" (ionChange)="onReaderModeChange($event)">
       @for (mode of readerModes; track mode) {
         <ion-item>

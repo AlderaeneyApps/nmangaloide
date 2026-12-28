@@ -21,6 +21,7 @@ export type AppTheme = 'system' | 'light' | 'dark' | 'oled';
 export const APP_THEMES: readonly AppTheme[] = ['system', 'light', 'dark', 'oled'];
 export const DEFAULT_THEME: AppTheme = 'system';
 
+const REMEMBER_POSITION_KEY = 'remember_reading_position';
 const READER_MODE_KEY = 'reader_mode';
 const PAGE_DIRECTION_KEY = 'page_direction';
 const THEME_KEY = 'theme';
@@ -36,11 +37,13 @@ interface SettingRow {
 export class AppSettingsService {
   private readonly db = inject(DatabaseService);
   private readonly apiKeys = inject(ApiKeyService);
+  private readonly _rememberReadingPosition = signal(true);
   private readonly _readerMode = signal<ReaderMode>(DEFAULT_READER_MODE);
   private readonly _pageDirection = signal<PageDirection>(DEFAULT_PAGE_DIRECTION);
   private readonly _theme = signal<AppTheme>(DEFAULT_THEME);
   private loading: Promise<void> | null = null;
 
+  readonly rememberReadingPosition = this._rememberReadingPosition.asReadonly();
   readonly readerMode = this._readerMode.asReadonly();
   readonly pageDirection = this._pageDirection.asReadonly();
   readonly theme = this._theme.asReadonly();
@@ -52,6 +55,7 @@ export class AppSettingsService {
     this.loading ??= this.db.query<SettingRow>('SELECT key, value FROM app_settings').then(
       (rows) => {
         const settings = new Map(rows.map((row) => [row.key, row.value]));
+        this._rememberReadingPosition.set(settings.get(REMEMBER_POSITION_KEY) !== 'false');
         const mode = settings.get(READER_MODE_KEY);
         this._readerMode.set(isReaderMode(mode) ? mode : DEFAULT_READER_MODE);
         const direction = settings.get(PAGE_DIRECTION_KEY);
@@ -72,6 +76,11 @@ export class AppSettingsService {
   reload(): Promise<void> {
     this.loading = null;
     return this.load();
+  }
+
+  async setRememberReadingPosition(enabled: boolean): Promise<void> {
+    await this.setValue(REMEMBER_POSITION_KEY, String(enabled));
+    this._rememberReadingPosition.set(enabled);
   }
 
   async setReaderMode(mode: ReaderMode): Promise<void> {

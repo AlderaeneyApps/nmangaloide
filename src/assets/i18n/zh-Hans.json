@@ -47,6 +47,7 @@
     "IMPORT_ERROR": "该文件不是有效的 nMangaloide 备份。",
     "IMPORT_NEWER": "此备份来自更新版本的应用。请更新应用后再导入。",
     "READER": "阅读器",
+    "REMEMBER_POSITION": "记住阅读位置",
     "READER_MODE": {
       "scroll": "无限滚动",
       "paged": "逐页阅读"
