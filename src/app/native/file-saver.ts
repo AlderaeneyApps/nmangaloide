@@ -16,7 +16,7 @@ export interface FileSaverSaveOptions {
 }
 
 /**
- * The app's own native plugin (android/app/src/main/java/com/alderaeney/FileSaverPlugin.java,
+ * The app's own native plugin (android/app/src/main/java/com/alderaeney/nmangaloide/FileSaverPlugin.java,
  * ios/App/App/FileSaverPlugin.swift): shows the system "Save as" picker so the user
  * chooses where the file goes. Rejects with code `CANCELLED` when the picker is closed.
  */

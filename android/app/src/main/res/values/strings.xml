@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">nMangaloide</string>
     <string name="title_activity_main">nMangaloide</string>
-    <string name="package_name">com.alderaeney</string>
-    <string name="custom_url_scheme">com.alderaeney</string>
+    <string name="package_name">com.alderaeney.nmangaloide</string>
+    <string name="custom_url_scheme">com.alderaeney.nmangaloide</string>
 </resources>

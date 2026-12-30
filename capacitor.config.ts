@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.alderaeney',
+  appId: 'com.alderaeney.nmangaloide',
   appName: 'nMangaloide',
   webDir: 'www',
   plugins: {

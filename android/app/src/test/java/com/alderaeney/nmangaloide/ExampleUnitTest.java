@@ -1,4 +1,4 @@
-package com.getcapacitor.myapp;
+package com.alderaeney.nmangaloide;
 
 import static org.junit.Assert.*;
 

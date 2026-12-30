@@ -1,4 +1,4 @@
-package com.alderaeney;
+package com.alderaeney.nmangaloide;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

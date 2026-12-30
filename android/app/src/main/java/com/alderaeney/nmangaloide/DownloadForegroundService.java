@@ -1,4 +1,4 @@
-package com.alderaeney;
+package com.alderaeney.nmangaloide;
 
 import android.app.Notification;
 import android.app.NotificationChannel;

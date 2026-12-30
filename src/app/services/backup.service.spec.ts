@@ -36,7 +36,7 @@ describe('BackupService', () => {
     favoritesSync = { pauseForImport: vi.fn(), resync: vi.fn() };
     saveAs = vi.fn().mockResolvedValue({ uri: 'content://picked/backup.json' });
     cacheFiles = {
-      write: vi.fn().mockResolvedValue('file:///data/user/0/com.alderaeney/cache/nmangaloide-backup-2026-10-18.json'),
+      write: vi.fn().mockResolvedValue('file:///data/user/0/com.alderaeney.nmangaloide/cache/nmangaloide-backup-2026-10-18.json'),
       remove: vi.fn().mockResolvedValue(undefined),
     };
     TestBed.configureTestingModule({
@@ -88,7 +88,7 @@ describe('BackupService', () => {
     // Only the file's address crosses to the native side, never the contents.
     expect(saveAs).toHaveBeenCalledWith({
       fileName: 'nmangaloide-backup-2026-10-18.json',
-      sourceUri: 'file:///data/user/0/com.alderaeney/cache/nmangaloide-backup-2026-10-18.json',
+      sourceUri: 'file:///data/user/0/com.alderaeney.nmangaloide/cache/nmangaloide-backup-2026-10-18.json',
       mimeType: 'application/json',
     });
     expect(JSON.stringify(saveAs.mock.calls[0][0])).not.toContain('version');

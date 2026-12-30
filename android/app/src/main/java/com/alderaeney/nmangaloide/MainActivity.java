@@ -1,4 +1,4 @@
-package com.alderaeney;
+package com.alderaeney.nmangaloide;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;

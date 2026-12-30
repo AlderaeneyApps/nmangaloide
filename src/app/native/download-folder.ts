@@ -23,7 +23,7 @@ export interface PickedFolder {
 }
 
 /**
- * The app's own Android plugin (android/app/src/main/java/com/alderaeney/DownloadFolderPlugin.java):
+ * The app's own Android plugin (android/app/src/main/java/com/alderaeney/nmangaloide/DownloadFolderPlugin.java):
  * the folder picker and file access in the picked folder (Storage Access Framework).
  * `path` is a list of folder names below the picked folder. `pick()` rejects with
  * code `CANCELLED` when the picker is closed.
